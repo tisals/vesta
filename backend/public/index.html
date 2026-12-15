@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control de Asistencias</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="shell">
+  <header class="header-app" data-component="header-app">
+    <div class="header-brand">
+      <span class="logo">AB</span>
+      <div>
+        <div class="header-title">Control de Asistencias</div>
+        <div class="header-desc">Listas en papel contra la planta maestra de programaciones</div>
+      </div>
+    </div>
+    <span class="header-version" id="headerVersionBadge">v1</span>
+    <div class="header-actions">
+      <button id="btn-push" class="btn btn--ghost" title="Escribir el cruce en la planilla">Subir a Sheets</button>
+      <button id="btn-guardar" class="btn btn--primary" title="Guardar las correcciones">Guardar</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="aviso" id="aviso" hidden></div>
+
+    <section class="grid-4" style="margin-bottom: var(--gap-lg);">
+      <div class="card kpi">
+        <div class="kpi-label">Fotos</div>
+        <div class="kpi-value" id="kpi-fotos">0</div>
+      </div>
+      <div class="card kpi kpi--b">
+        <div class="kpi-label">Atadas</div>
+        <div class="kpi-value" id="kpi-atadas">0</div>
+      </div>
+      <div class="card kpi kpi--c">
+        <div class="kpi-label">Sin atar</div>
+        <div class="kpi-value" id="kpi-sinar">0</div>
+      </div>
+      <div class="card kpi kpi--d">
+        <div class="kpi-label">Asistentes</div>
+        <div class="kpi-value" id="kpi-asistentes">0</div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-bottom: var(--gap-lg);">
+      <h2>Filtros</h2>
+      <div class="grid-4">
+        <div class="field">
+          <label for="in-1">Buscar</label>
+          <input type="text" id="in-1" value="" placeholder="archivo, id o lugar">
+        </div>
+        <div class="field">
+          <label for="in-2">idProgramacion</label>
+          <input type="text" id="in-2" value="" placeholder="exacto">
+        </div>
+        <div class="field">
+          <label for="in-3">Sede</label>
+          <input type="text" id="in-3" value="" placeholder="parte del nombre">
+        </div>
+        <div class="field">
+          <label for="in-4">Estado del cruce</label>
+          <select id="in-4">
+            <option>Todos</option>
+            <option>Atadas</option>
+            <option>Sin atar</option>
+            <option>Por decidir</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Registro por archivo</h2>
+      <p class="hint" id="tabla-resumen"></p>
+      <div class="table-container">
+        <table id="tabla">
+          <thead>
+            <tr>
+              <th>Archivo</th>
+              <th>idProgramacion</th>
+              <th>Estado</th>
+              <th>Fecha</th>
+              <th class="num">Hora</th>
+              <th>Lugar (foto)</th>
+              <th>Psicólogo</th>
+              <th class="num">Total</th>
+              <th class="num">Confianza</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div class="hint" id="tabla-nota"></div>
+    </section>
+  </main>
+
+  <footer class="footer-brand" data-component="footer-brand" data-attribution="">
+    <div class="footer-meta" id="footer-meta"></div>
+  </footer>
+</div>
+<script src="js/app.js"></script>
+</body>
+</html>

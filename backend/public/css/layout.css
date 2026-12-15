@@ -1,0 +1,337 @@
+/* Derivado de .plantilla.html -- no editar a mano. */
+/* ============================================================================
+   LAYOUT BASE
+   ============================================================================
+   box-sizing: border-box es OBLIGATORIO y va primero. Sin esto, un input con
+   width:100% mas padding y borde se renderiza ~29px mas ancho que su celda y
+   se monta encima del campo vecino. Tailwind lo resuelve en su preflight; aca
+   no hay preflight, asi que hay que ponerlo explicito.
+
+   ANCHOS:
+   - header y footer van FUERA de .shell: su fondo llega al borde de la
+     pantalla, sin redondeos. Solo el contenido lleva margen.
+   - .shell envuelve panel + main: ancho de trabajo, margen lateral uniforme.
+   ============================================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  /* El padding lateral lo da .shell, NO el body. Si el body trae padding
+     (utilidades tipo p-4), el header y el footer dejan de llegar al borde
+     y se rompen full-width. */
+  padding: 0;
+  min-height: 100vh;
+  display: flex; flex-direction: column;
+  background: var(--surface-page); color: var(--text-on-page);
+  font-family: var(--font-sans);
+  /* Sin scroll horizontal en la pagina: la tabla scrollea por dentro. */
+  overflow-x: hidden;
+}
+
+/* Contenedor de contenido: ancho de trabajo + margen lateral uniforme. */
+.shell {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: var(--gap) 24px;
+  flex: 1 0 auto;
+  display: flex; flex-direction: column;
+  gap: var(--gap);
+}
+
+/* ============================================================================
+   1. HEADER — full-width, fondo al borde, SIN redondeos.
+   Sticky y fondo OPACO: nunca un token de superficie, porque pueden ser
+   semitransparentes (rgba) y dejarian ver el contenido atravesado.
+   flex-wrap evita que las acciones salgan por la derecha.
+   ============================================================================ */
+.header-app {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap);
+  padding: 1rem 24px;
+  background: var(--color-principal-oscuro); color: var(--color-blanco);
+  box-shadow: var(--shadow-overlay);
+  /* Full-width de verdad: el fondo llega al borde de la pantalla y SIN
+     redondeos. width/margin/border-radius se declaran aca para que el CSS
+     propio de cada app no pueda convertir el header en una card flotante
+     (width: calc(100% - 1rem) + margin + border-radius). */
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+}
+.header-app .logo {
+  width: 2.5rem; height: 2.5rem; flex-shrink: 0;
+  display: grid; place-items: center;
+  background: var(--color-principal); color: var(--color-blanco);
+  border-radius: var(--radius-md); font-weight: 700; font-size: 1.1rem;
+}
+/* min-width:0: sin esto el texto no cede y empuja al badge. */
+.header-meta { flex: 1 1 14rem; min-width: 0; overflow: hidden; }
+.header-title {
+  margin: 0; line-height: 1.2; font-size: 1.15rem; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.header-desc {
+  display: block; margin: 0.15rem 0 0 0; line-height: 1.35;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 0.82rem; opacity: 0.85;
+}
+.header-version {
+  flex-shrink: 0; padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--color-blanco); font-size: 0.7rem; font-weight: 700;
+}
+.header-app .actions {
+  display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: flex-end; gap: 0.5rem; flex-shrink: 0;
+}
+/* ORDEN EXACTO: theme, save, load, clear. */
+.header-app .actions button {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  height: 2.25rem; padding: 0 0.85rem;
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  border-radius: var(--radius-md);
+  background: transparent; color: var(--color-blanco);
+  font-family: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  transition: background var(--motion-control-duration) var(--motion-control-easing);
+}
+.header-app .actions button:hover {
+  background: rgba(255, 255, 255, 0.10); border-color: var(--color-blanco);
+}
+.header-app .actions button:focus-visible { outline: 2px solid var(--focus-ring); }
+.header-app .actions svg {
+  width: 1rem; height: 1rem; flex-shrink: 0;
+  fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+/* Cuadrado, SOLO ícono. Fondo EXPLICITO + appearance:none: sin esto cae en
+   ButtonFace, que puede venir en azul segun el navegador o una extensión. */
+.header-app .actions button[data-role="theme"] {
+  width: 2.25rem; padding: 0; justify-content: center;
+  appearance: none; -webkit-appearance: none;
+  background: transparent; background-color: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  color: var(--color-blanco); cursor: pointer;
+}
+.header-app .actions button[data-role="theme"]:hover {
+  background-color: rgba(255, 255, 255, 0.10); border-color: var(--color-blanco);
+}
+.header-app .actions [data-role="save"] {
+  background: var(--color-principal); border-color: var(--color-principal);
+}
+.header-app .actions [data-role="load"] {
+  border-color: var(--color-blanco); color: var(--color-blanco); position: relative;
+}
+.header-app .actions [data-role="clear"] {
+  background: var(--color-secundario-oscuro); border-color: var(--color-secundario-oscuro);
+}
+.header-app .actions [data-role="load"]::after {
+  content: attr(data-tip);
+  position: absolute; bottom: 125%; left: 50%; transform: translateX(-50%);
+  visibility: hidden; opacity: 0;
+  background: var(--color-blanco); color: var(--color-principal-oscuro);
+  padding: 0.4rem 0.6rem; border-radius: var(--radius-sm);
+  font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+  z-index: 9999; pointer-events: none;
+  transition: opacity 200ms ease, visibility 200ms;
+}
+.header-app .actions [data-role="load"]:hover::after,
+.header-app .actions [data-role="load"]:focus-visible::after { visibility: visible; opacity: 1; }
+
+/* ============================================================================
+   2. PARAMETRIZACIÓN — panel con candado, 5 slots.
+   ============================================================================ */
+.param-panel {
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border-soft);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-raised);
+  overflow: hidden;
+}
+.param-lockbar {
+  display: flex; align-items: center; gap: 0.75rem;
+  flex-wrap: wrap; padding: 0.75rem 1.25rem;
+}
+.param-lockbtn {
+  appearance: none; -webkit-appearance: none;
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  height: 2rem; padding: 0 0.8rem;
+  border: 1px solid var(--surface-border); border-radius: var(--radius-md);
+  background: transparent; background-color: transparent; color: var(--text-primary);
+  font-family: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
+}
+.param-lockbtn:hover { background: rgba(0, 145, 136, 0.10); }
+.param-lockbtn:focus-visible { outline: 2px solid var(--focus-ring); }
+.param-lockbtn[data-unlocked="true"] { border-color: var(--color-principal); color: var(--color-principal); }
+.param-hint { font-size: 0.75rem; color: var(--text-muted); }
+
+/* Unlock inline: reemplaza a window.prompt() */
+.param-unlock { display: flex; align-items: center; gap: 0.4rem; }
+.param-unlock[hidden] { display: none; }
+.param-key {
+  height: 2rem; padding: 0 0.6rem;
+  border: 1px solid var(--surface-border); border-radius: var(--radius-sm);
+  background: var(--surface-card); color: var(--text-primary);
+  font-size: 0.82rem; font-family: inherit;
+}
+.param-key:focus-visible { outline: 2px solid var(--focus-ring); border-color: var(--color-enfasis); }
+.param-lockbtn--go { background: var(--color-principal); border-color: var(--color-principal); color: var(--ink-on-brand); }
+.param-err { font-size: 0.75rem; font-weight: 600; color: var(--status-danger); }
+.param-slot { border-top: 1px solid var(--surface-border-soft); }
+.param-slot[hidden] { display: none; }
+.param-bar {
+  display: flex; flex-wrap: wrap;
+  gap: var(--gap); align-items: flex-end;
+  padding: 1rem 1.25rem;
+}
+.param-bar .slot {
+  display: flex; flex-direction: column; gap: 0.3rem;
+  flex: 1 1 11rem; min-width: 0;
+}
+.param-bar .slot-label {
+  font-size: 0.7rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.param-bar .slot-input {
+  width: 100%; padding: 0.55rem 0.7rem;
+  border: 1px solid var(--surface-border); border-radius: var(--radius-sm);
+  background: var(--surface-card); color: var(--text-primary);
+  font-size: 0.85rem; font-family: inherit;
+}
+.param-bar .slot-input:focus-visible { outline: 2px solid var(--focus-ring); border-color: var(--color-enfasis); }
+.param-bar .slot-input:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ============================================================================
+   3. CARDS Y CAMPOS — máximo 4 columnas en escritorio
+   ============================================================================ */
+.card {
+  width: 100%; padding: 1.5rem;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay);
+}
+.card h2 {
+  margin: 0 0 1.25rem; font-size: 0.78rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);
+}
+.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap-lg); }
+.field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.field label {
+  font-size: 0.8rem; font-weight: 600; color: var(--text-muted);
+  overflow-wrap: anywhere; line-height: 1.3;
+}
+.field input, .field select, .field textarea {
+  width: 100%; min-width: 0; padding: 0.65rem 0.85rem;
+  border: 1px solid var(--surface-border); border-radius: var(--radius-md);
+  background: var(--surface-card); color: var(--text-primary);
+  font-size: 0.9rem; font-family: inherit;
+}
+.field input:focus-visible, .field select:focus-visible {
+  outline: 2px solid var(--focus-ring); border-color: var(--color-enfasis);
+}
+.field input:disabled, .field select:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-primary {
+  padding: 0.7rem 1.4rem; border: none;
+  background: var(--color-principal); color: var(--ink-on-brand);
+  border-radius: var(--radius-md);
+  font-size: 0.9rem; font-weight: 700; font-family: inherit; cursor: pointer;
+}
+.btn-primary:hover { background: var(--color-principal-oscuro); }
+
+/* KPIs */
+.kpi { padding: 1rem 1.25rem; border-left: 4px solid var(--color-principal); }
+.kpi--b { border-left-color: var(--color-secundario); }
+.kpi--c { border-left-color: var(--color-enfasis); }
+.kpi--d { border-left-color: var(--color-secundario-oscuro); }
+.kpi .kpi-label {
+  font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.03em; color: var(--text-muted); line-height: 1.3;
+}
+.kpi .kpi-value { margin-top: 0.25rem; font-size: 1.3rem; font-weight: 900; color: var(--color-principal); }
+.kpi--b .kpi-value { color: var(--color-secundario); }
+.kpi--c .kpi-value { color: var(--color-enfasis); }
+.kpi--d .kpi-value { color: var(--color-secundario-oscuro); }
+
+/* ============================================================================
+   4. TABLA — el scroll va DENTRO de la tabla, nunca en la pagina.
+   ============================================================================ */
+.table-container {
+  overflow-x: auto; overflow-y: auto; max-height: 600px;
+  border: 1px solid var(--surface-border); border-radius: var(--radius-md);
+}
+table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+thead th {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--surface-border-soft); color: var(--text-primary);
+  padding: 0.6rem 0.75rem; text-align: left;
+  font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; white-space: nowrap;
+}
+tbody td {
+  padding: 0.55rem 0.75rem; border-top: 1px solid var(--surface-border-soft);
+  color: var(--text-primary); white-space: nowrap;
+}
+tbody tr:nth-child(even) { background: rgba(0, 145, 136, 0.04); }
+.num { font-family: var(--font-mono); text-align: right; font-size: var(--font-size-mono); }
+
+/* ============================================================================
+   5. FOOTER — full-width, fondo al borde, SIN redondeos.
+   ============================================================================ */
+.footer-brand {
+  margin-top: auto;
+  padding: 1rem 24px;
+  background: var(--surface-card); border-top: 1px solid var(--surface-border);
+  color: var(--text-muted); font-size: 0.78rem; text-align: center;
+  /* Full-width, fondo al borde, sin redondeos (idem header). */
+  width: 100%;
+  border-radius: 0;
+}
+.footer-brand [data-attribution-link] { color: var(--color-principal); font-weight: 600; }
+.footer-meta {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 0.4rem; margin-bottom: 0.25rem;
+}
+.footer-meta span { font-weight: 600; color: var(--text-secondary); }
+.footer-meta .footer-sep { color: var(--text-muted); font-weight: 400; }
+.footer-meta .footer-version {
+  font-family: var(--font-mono); padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-full); background: var(--surface-border-soft);
+}
+
+/* ============================================================================
+   6. TOAST
+   ============================================================================ */
+.app-toast {
+  position: fixed; left: 50%; bottom: 1.5rem; transform: translate(-50%, 8px);
+  padding: 0.6rem 1rem;
+  background: var(--color-principal-oscuro); color: var(--color-blanco);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-overlay);
+  font-size: 0.8rem; font-weight: 600;
+  opacity: 0; pointer-events: none;
+  transition: opacity 200ms ease, transform 200ms ease; z-index: 9999;
+}
+.app-toast--show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ============================================================================
+   7. RESPONSIVE — 4 columnas escritorio, 2 tablet, 1 movil.
+   ============================================================================ */
+@media (max-width: 1100px) {
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .header-app { padding: 0.9rem 1.1rem; }
+  .header-app .actions { justify-content: flex-start; }
+}
+@media (max-width: 767px) {
+  .shell { padding: 0.75rem 1rem 1.5rem; }
+  .header-app { flex-direction: column; align-items: stretch; }
+  .header-app .actions { justify-content: space-between; }
+  .header-title { white-space: normal; }
+  .header-desc { white-space: normal; }
+  .param-bar { padding: 0.85rem 1rem; gap: 0.75rem; }
+  .param-bar .slot { flex: 1 1 100%; }
+  .grid-4 { grid-template-columns: 1fr; gap: var(--gap); }
+  .card { padding: 1.1rem; }
+}
