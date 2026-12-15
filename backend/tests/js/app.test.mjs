@@ -16,6 +16,10 @@ import {
   formatearPorcentaje,
   formatearEntero,
   normalizarCobertura,
+  normalizarResultados,
+  filasDeDimension,
+  filaPorGrupo,
+  formatearPuntaje,
   claveCache,
   debePurgar,
   etiquetaCiudad,
@@ -151,4 +155,84 @@ test('la caché se purga cuando cambia el usuario', () => {
   assert.equal(debePurgar('ana', 'ana'), false);
   assert.equal(debePurgar(null, 'ana'), false);
   assert.equal(debePurgar('ana', null), true);
+});
+
+// ------------------------------------------------------------- resultados --
+
+function payloadResultados() {
+  const baremo = (limites) => ({ limites, etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'], fuente: 'looker', pendiente: false });
+  return {
+    ok: true,
+    evaluacion: '8f90ad9f',
+    dimensiones: ['Entidad', 'Area_1'],
+    notas: [],
+    filas: [
+      {
+        grupo: 'General', dimension: 'Entidad',
+        participantesA: 724, participantesB: 2099, aplicadas: 2823,
+        maestra: 3169, cobertura: 89.1,
+        gauges: {
+          estresA: { puntaje: 12.4, nivel: 'MEDIO', fueraDeRango: false, baremo: baremo([7.8, 12.7, 17.8, 25.0, 100]) },
+          intralaboralA: { puntaje: 150, nivel: null, fueraDeRango: true, baremo: baremo([10.7, 18.0, 23.5, 30.8, 100]) },
+          extralaboralB: { puntaje: null, nivel: null, fueraDeRango: false, baremo: baremo([11.4, 17.7, 22.7, 28.5, 100]) },
+        },
+      },
+      {
+        grupo: 'VP de Riesgos', dimension: 'Area_1',
+        participantesA: 3, participantesB: 0, aplicadas: 3,
+        maestra: null, cobertura: null,
+        gauges: {},
+      },
+    ],
+  };
+}
+
+test('normalizarResultados conserva filas, gauges y baremos del backend', () => {
+  const vm = normalizarResultados(payloadResultados());
+  assert.deepEqual(vm.dimensiones, ['Entidad', 'Area_1']);
+  assert.equal(vm.filas.length, 2);
+  const general = vm.filas[0];
+  assert.equal(general.grupo, 'General');
+  assert.equal(general.dimension, 'Entidad');
+  assert.equal(general.participantesA, 724);
+  assert.equal(general.aplicadas, 2823);
+  assert.equal(general.maestra, 3169);
+  assert.equal(general.cobertura, 89.1);
+  assert.equal(general.gauges.estresA.nivel, 'MEDIO');
+  assert.equal(general.gauges.estresA.puntaje, 12.4);
+  assert.deepEqual(general.gauges.estresA.baremo.limites, [7.8, 12.7, 17.8, 25.0, 100]);
+  assert.equal(general.gauges.intralaboralA.fueraDeRango, true, 'fuera de rango viaja marcado');
+  assert.equal(general.gauges.intralaboralA.nivel, null);
+  assert.equal(general.gauges.extralaboralB.puntaje, null, 'sin dato sigue null, no 0');
+  assert.equal(vm.filas[1].maestra, null);
+  assert.equal(vm.filas[1].cobertura, null);
+  assert.deepEqual(vm.filas[1].gauges, {});
+});
+
+test('normalizarResultados tolera un payload vacío sin romper', () => {
+  const vm = normalizarResultados(null);
+  assert.deepEqual(vm.dimensiones, []);
+  assert.deepEqual(vm.filas, []);
+  assert.deepEqual(vm.notas, []);
+  const raro = normalizarResultados({ filas: 'no-es-lista', dimensiones: 42, notas: null });
+  assert.deepEqual(raro.filas, []);
+  assert.deepEqual(raro.dimensiones, []);
+});
+
+test('filasDeDimension y filaPorGrupo seleccionan sobre lo normalizado', () => {
+  const vm = normalizarResultados(payloadResultados());
+  assert.equal(filasDeDimension(vm, 'Entidad').length, 1);
+  assert.equal(filasDeDimension(vm, 'Area_1').length, 1);
+  assert.equal(filasDeDimension(vm, '').length, 2, 'sin dimensión, todas');
+  assert.equal(filaPorGrupo(vm.filas, 'Area_1', 'VP de Riesgos').grupo, 'VP de Riesgos');
+  assert.equal(filaPorGrupo(vm.filas, 'Area_1', 'General'), null, 'el grupo tiene que existir en esa dimensión');
+  assert.equal(filaPorGrupo(vm.filas, 'Entidad', 'General').grupo, 'General');
+});
+
+test('un puntaje se muestra con coma decimal y el vacío como Sin dato', () => {
+  assert.equal(formatearPuntaje(28.5), '28,5');
+  assert.equal(formatearPuntaje(150), '150,0');
+  assert.equal(formatearPuntaje(null), 'Sin dato');
+  assert.equal(formatearPuntaje(undefined), 'Sin dato');
+  assert.equal(formatearPuntaje('abc'), 'Sin dato');
 });

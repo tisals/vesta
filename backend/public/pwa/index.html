@@ -165,11 +165,65 @@
 
   <!-- ----------------------------------------------------------- Resultados -->
   <section class="panel" id="panel-resultados" role="tabpanel" aria-labelledby="tab-resultados">
-    <div class="pendiente">
-      <h2>Resultados del BRP</h2>
-      <p>Falta conectar la lectura de la tabulación: los seis gauges (intralaboral, estrés y extralaboral en forma A y B)
-        con sus baremos por dimensión. No se muestra ningún número estimado.</p>
+
+    <div class="param-panel">
+      <div class="param-grid">
+        <div class="campo">
+          <label for="f-res-dimension">Dimensión (grupo ocupacional)</label>
+          <select id="f-res-dimension"><option value="">Sin tabulación</option></select>
+        </div>
+        <div class="campo">
+          <label for="f-res-grupo">Grupo</label>
+          <select id="f-res-grupo"><option value="">Sin grupos</option></select>
+        </div>
+      </div>
+      <div class="acciones-filtro">
+        <button class="boton" id="btn-res-aplicar" type="button">Actualizar resultados</button>
+        <span class="ayuda">La evaluación se elige en la pestaña Cobertura.</span>
+      </div>
     </div>
+
+    <div id="aviso-resultados" class="estado" hidden></div>
+
+    <div class="tarjetas">
+      <div class="tarjeta">
+        <p class="rotulo">Muestra (maestra)</p>
+        <p class="valor sin-dato" id="kpi-res-muestra">Sin dato</p>
+        <p class="detalle">Empleados activos del grupo</p>
+      </div>
+      <div class="tarjeta">
+        <p class="rotulo">Evaluados</p>
+        <p class="valor sin-dato" id="kpi-res-evaluados">Sin dato</p>
+        <p class="detalle">Forma A + Forma B</p>
+      </div>
+      <div class="tarjeta">
+        <p class="rotulo">Forma A</p>
+        <p class="valor sin-dato" id="kpi-res-formaa">Sin dato</p>
+        <p class="detalle">Participantes forma A</p>
+      </div>
+      <div class="tarjeta">
+        <p class="rotulo">Forma B</p>
+        <p class="valor sin-dato" id="kpi-res-formab">Sin dato</p>
+        <p class="detalle">Participantes forma B</p>
+      </div>
+      <div class="tarjeta destacada">
+        <p class="rotulo">% Cobertura</p>
+        <p class="valor sin-dato" id="kpi-res-cobertura">Sin dato</p>
+        <p class="detalle" id="kpi-res-cobertura-detalle">Necesita maestra calculable para el grupo</p>
+      </div>
+    </div>
+
+    <div class="bloque">
+      <h2>Gauges de riesgo</h2>
+      <p class="ayuda">Puntaje total y nivel de riesgo por dimensión y forma, con el baremo oficial de cada gauge en la leyenda. El nivel lo pone el dato; la app no lo recalcula.</p>
+      <div class="gauges-grid" id="gauges-res"></div>
+    </div>
+
+    <div class="bloque" id="bloque-notas-res" hidden>
+      <h2>Notas de la tabulación</h2>
+      <ul class="notas" id="notas-res"></ul>
+    </div>
+
   </section>
 
   <!-- --------------------------------------------------------- Mapa de riesgo -->

@@ -109,6 +109,29 @@ $router->get('/api/cobertura', function () use ($capa, $json): void {
     }
 });
 
+/** Resultados BRP (gauges) de la tabulación vigente, por dimensión y grupo. */
+$router->get('/api/resultados', function () use ($capa, $json): void {
+    $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
+    if ($evaluacion === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
+        return;
+    }
+    $dimension = trim((string)($_GET['dimension'] ?? ''));
+    $grupo = trim((string)($_GET['grupo'] ?? ''));
+    try {
+        $conexion = $capa();
+        $servicio = new App\ResultadosService($conexion);
+        $payload = $servicio->consultar(
+            $evaluacion,
+            $dimension !== '' ? $dimension : null,
+            $grupo !== '' ? $grupo : null
+        );
+        $json(['ok' => true, 'fuente' => $conexion->nombre()] + $payload);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+});
+
 // ------------------------------------------------------- authorizing --------
 $router->get('/auth/login', function () use ($factory): void {
     try {

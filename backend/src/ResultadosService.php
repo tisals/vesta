@@ -1,0 +1,302 @@
+<?php
+/**
+ * ResultadosService — la lectura de la tabulación para la pestaña 2 (gauges).
+ *
+ * La pestaña `resultados` no trae columna de evaluación: es LA tabulación
+ * vigente, que se va llenando por grupos a medida que se tabula (S13). Por eso
+ * el filtro es por dimensión (`Grupo Ocupacional`) y grupo (`Descripcion`), y
+ * la maestra se calcula contra la evaluación pedida, igual que las aplicadas
+ * que ya lee CoverageService de esta misma pestaña.
+ *
+ * Por fila:
+ *  - participantes A/B y aplicadas (A + B), de la tabulación.
+ *  - maestra y cobertura CALCULADAS: las columnas EP/ER vienen vacías.
+ *    maestra(grupo) = empleados activos (Estado=1) de la evaluación en el
+ *    grupo; `General` es toda la evaluación. Dimensión desconocida ⇒ null.
+ *  - los 6 gauges: puntaje total y nivel DE CADA dimensión/forma, resueltos
+ *    por texto de encabezado. El nivel se normaliza, el puntaje viaja tal cual
+ *    con su baremo, y fuera del rango se marca `fueraDeRango` con nivel null:
+ *    nunca se clampa en silencio (S12).
+ */
+
+namespace App;
+
+final class ResultadosService
+{
+    /** Dimensión de la tabulación → campo normalizado de `Empleados`. */
+    private const CAMPOS_EMPLEADO = [
+        'entidad' => 'entidad',
+        'area_1' => 'area_1',
+        'area_2' => 'area_2',
+        'area_3' => 'area_3',
+        'area_4' => 'area_4',
+        'ciudad' => 'ciudad',
+        'regional' => 'region',
+        'region' => 'region',
+        'desc_cargo' => 'desc_cargo',
+        'cargo' => 'desc_cargo',
+    ];
+
+    /** Clave de gauge → palabras que identifican su puntaje total en el encabezado. */
+    private const GAUGE_PUNTAJE = [
+        'estresA' => ['puntaje total', 'estres', 'forma a', 'puntaje transformado'],
+        'estresB' => ['puntaje total', 'estres', 'forma b', 'puntaje transformado'],
+        'intralaboralA' => ['puntaje total', 'intralaboral', 'forma a', 'puntaje transformado'],
+        'intralaboralB' => ['puntaje total', 'intralaboral', 'forma b', 'puntaje transformado'],
+        'extralaboralA' => ['puntaje total', 'extralaboral', 'forma a', 'puntaje transformado'],
+        'extralaboralB' => ['puntaje total', 'extralaboral', 'forma b', 'puntaje transformado'],
+    ];
+
+    public function __construct(private ConnectionLayer $conexion)
+    {
+    }
+
+    /**
+     * @return array{evaluacion:string, dimensiones:string[], filas:array<int,array>, notas:string[]}
+     */
+    public function consultar(string $evaluacion, ?string $dimension = null, ?string $grupo = null): array
+    {
+        $evaluacion = trim($evaluacion);
+        $notas = [];
+
+        try {
+            $tabla = $this->conexion->leer('resultados');
+        } catch (\Throwable) {
+            $tabla = ['encabezado' => [], 'filas' => []];
+        }
+
+        $normalizados = array_map([CoverageService::class, 'normalizarTexto'], $tabla['encabezado']);
+        $colDimension = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'grupo ocupacional'));
+        $colGrupo = self::buscarColumna($normalizados, static fn(string $n): bool => $n === 'descripcion');
+        $colPartA = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'numero de participantes') && str_contains($n, 'forma a'));
+        $colPartB = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'numero de participantes') && str_contains($n, 'forma b'));
+
+        $columnasGauge = [];
+        foreach (self::GAUGE_PUNTAJE as $clave => $palabras) {
+            $palabrasNivel = array_values(array_diff($palabras, ['puntaje transformado']));
+            $columnasGauge[$clave] = [
+                'puntaje' => self::buscarColumna($normalizados, static fn(string $n): bool => self::contieneTodas($n, $palabras)),
+                'nivel' => self::buscarColumna(
+                    $normalizados,
+                    static fn(string $n): bool => self::contieneTodas($n, [...$palabrasNivel, 'nivel de riesgo'])
+                ),
+            ];
+        }
+
+        if ($colDimension === null) {
+            $notas[] = 'La pestaña resultados no tiene la columna que identifica el agrupamiento '
+                . '(Grupo Ocupacional): no se pudo leer la tabulación.';
+            return ['evaluacion' => $evaluacion, 'dimensiones' => [], 'filas' => [], 'notas' => $notas];
+        }
+
+        if (($tabla['filas'] ?? []) === []) {
+            $notas[] = 'Sin datos de tabulación todavía.';
+        }
+
+        $activos = $this->empleadosActivos($evaluacion);
+        $totalActivos = count($activos);
+
+        $dimensiones = [];
+        $filas = [];
+        foreach ($tabla['filas'] as $fila) {
+            $dim = trim((string)($fila[$colDimension] ?? ''));
+            if ($dim === '') {
+                continue;
+            }
+            if (!in_array($dim, $dimensiones, true)) {
+                $dimensiones[] = $dim;
+            }
+
+            $grupoFila = $colGrupo === null ? '' : trim((string)($fila[$colGrupo] ?? ''));
+
+            if ($dimension !== null && $dimension !== ''
+                && CoverageService::normalizarTexto($dim) !== CoverageService::normalizarTexto($dimension)) {
+                continue;
+            }
+            if ($grupo !== null && $grupo !== ''
+                && CoverageService::normalizarTexto($grupoFila) !== CoverageService::normalizarTexto($grupo)) {
+                continue;
+            }
+
+            $partA = self::entero($colPartA === null ? '' : (string)($fila[$colPartA] ?? ''));
+            $partB = self::entero($colPartB === null ? '' : (string)($fila[$colPartB] ?? ''));
+            $aplicadas = $partA + $partB;
+
+            $maestra = $this->maestraDelGrupo($activos, $totalActivos, $dim, $grupoFila);
+
+            $filas[] = [
+                'grupo' => $grupoFila,
+                'dimension' => $dim,
+                'participantesA' => $partA,
+                'participantesB' => $partB,
+                'aplicadas' => $aplicadas,
+                'maestra' => $maestra,
+                'cobertura' => ($maestra !== null && $maestra > 0)
+                    ? round(100 * $aplicadas / $maestra, 1)
+                    : null,
+                'gauges' => $this->gaugesDe($fila, $columnasGauge),
+            ];
+        }
+
+        return [
+            'evaluacion' => $evaluacion,
+            'dimensiones' => $dimensiones,
+            'filas' => $filas,
+            'notas' => $notas,
+        ];
+    }
+
+    /**
+     * Empleados activos de la evaluación, con sus campos de dimensión por
+     * encabezado normalizado. Mismo criterio que el resto de los servicios:
+     * Estado = '1' y evaluacion_id desde el id (`<evaluacion>-<nro>`).
+     *
+     * @return array<int, array<string,string>>
+     */
+    private function empleadosActivos(string $evaluacion): array
+    {
+        $tabla = $this->conexion->leer('Empleados');
+        $idx = self::indice($tabla['encabezado']);
+        $activos = [];
+
+        foreach ($tabla['filas'] as $fila) {
+            $id = self::campo($fila, $idx, 'id');
+            $par = CoverageService::idEmpleado($id);
+            $ev = $par['evaluacion_id'] ?? self::campo($fila, $idx, 'evaluacion_id');
+            if ($ev !== $evaluacion || self::campo($fila, $idx, 'estado') !== '1') {
+                continue;
+            }
+            $empleado = [];
+            foreach ($idx as $clave => $posicion) {
+                $empleado[$clave] = trim((string)($fila[$posicion] ?? ''));
+            }
+            $activos[] = $empleado;
+        }
+
+        return $activos;
+    }
+
+    /**
+     * Maestra del grupo: `General` es toda la evaluación; si no, los activos
+     * cuyo campo de la dimensión coincide con la etiqueta. Dimensión que no
+     * existe en `Empleados` ⇒ null, nunca un número estimado.
+     *
+     * @param array<int, array<string,string>> $activos
+     */
+    private function maestraDelGrupo(array $activos, int $totalActivos, string $dimension, string $grupo): ?int
+    {
+        if (CoverageService::normalizarTexto($grupo) === 'general') {
+            return $totalActivos;
+        }
+
+        $campo = self::CAMPOS_EMPLEADO[CoverageService::normalizarTexto($dimension)] ?? null;
+        if ($campo === null) {
+            return null;
+        }
+
+        $conteo = 0;
+        foreach ($activos as $empleado) {
+            $valor = $empleado[$campo] ?? '';
+            if ($campo === 'ciudad') {
+                $codigoGrupo = CoverageService::normalizarCiudad($grupo);
+                $codigoEmpleado = CoverageService::normalizarCiudad($valor);
+                $coincide = ($codigoGrupo !== null && $codigoEmpleado !== null)
+                    ? $codigoGrupo === $codigoEmpleado
+                    : CoverageService::normalizarTexto($valor) === CoverageService::normalizarTexto($grupo);
+            } else {
+                $coincide = CoverageService::normalizarTexto($valor) === CoverageService::normalizarTexto($grupo);
+            }
+            if ($coincide) {
+                $conteo++;
+            }
+        }
+        return $conteo;
+    }
+
+    /**
+     * @param array<string,string> $fila
+     * @param array<string, array{puntaje:?int, nivel:?int}> $columnasGauge
+     * @return array<string, array{puntaje:?float, nivel:?string, fueraDeRango:bool, baremo:array}>
+     */
+    private function gaugesDe(array $fila, array $columnasGauge): array
+    {
+        $gauges = [];
+        foreach (Baremos::GAUGE_KEYS as $clave) {
+            $cols = $columnasGauge[$clave] ?? ['puntaje' => null, 'nivel' => null];
+            $puntaje = $cols['puntaje'] === null
+                ? null
+                : self::numero((string)($fila[$cols['puntaje']] ?? ''));
+            $nivelTexto = $cols['nivel'] === null ? '' : trim((string)($fila[$cols['nivel']] ?? ''));
+            $fuera = Baremos::fueraDeRango($clave, $puntaje);
+
+            $gauges[$clave] = [
+                'puntaje' => $puntaje,
+                'nivel' => $fuera ? null : Baremos::normalizarNivel($nivelTexto),
+                'fueraDeRango' => $fuera,
+                'baremo' => Baremos::baremo($clave),
+            ];
+        }
+        return $gauges;
+    }
+
+    /** @return array<string,int> */
+    private static function indice(array $encabezado): array
+    {
+        $idx = [];
+        foreach ($encabezado as $posicion => $nombre) {
+            $clave = CoverageService::normalizarTexto((string)$nombre);
+            if ($clave !== '' && !isset($idx[$clave])) {
+                $idx[$clave] = $posicion;
+            }
+        }
+        return $idx;
+    }
+
+    private static function campo(array $fila, array $idx, string $columna): string
+    {
+        $posicion = $idx[$columna] ?? null;
+        return $posicion === null ? '' : trim((string)($fila[$posicion] ?? ''));
+    }
+
+    /** @param string[] $normalizados */
+    private static function buscarColumna(array $normalizados, callable $predicado): ?int
+    {
+        foreach ($normalizados as $posicion => $nombre) {
+            if ($predicado($nombre)) {
+                return $posicion;
+            }
+        }
+        return null;
+    }
+
+    /** @param string[] $palabras */
+    private static function contieneTodas(string $nombre, array $palabras): bool
+    {
+        foreach ($palabras as $palabra) {
+            if (!str_contains($nombre, $palabra)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Puntaje de la hoja: '28,5' y '28.5' valen lo mismo; vacío no es cero. */
+    private static function numero(string $valor): ?float
+    {
+        $limpio = trim(str_replace(' ', '', $valor));
+        if ($limpio === '') {
+            return null;
+        }
+        if (!str_contains($limpio, '.') && str_contains($limpio, ',')) {
+            $limpio = str_replace(',', '.', $limpio);
+        }
+        return is_numeric($limpio) ? (float)$limpio : null;
+    }
+
+    /** Conteo tolerante al formato de la hoja ('1.234' → 1234). */
+    private static function entero(string $valor): int
+    {
+        $limpio = (string)preg_replace('/[^0-9-]/', '', $valor);
+        return ($limpio === '' || $limpio === '-') ? 0 : (int)$limpio;
+    }
+}
