@@ -98,6 +98,7 @@ final class ResultadosService
 
         $dimensiones = [];
         $filas = [];
+        $incoherente = null;
         foreach ($tabla['filas'] as $fila) {
             $dim = trim((string)($fila[$colDimension] ?? ''));
             if ($dim === '') {
@@ -124,6 +125,13 @@ final class ResultadosService
 
             $maestra = $this->maestraDelGrupo($activos, $totalActivos, $dim, $grupoFila);
 
+            // La tabulación no trae evaluacion_id: si trae más aplicadas que
+            // la maestra de la evaluación pedida, es la tabulación de otra
+            // evaluación y el porcentaje sería una ficción (2823/41 = 6885 %).
+            if ($maestra !== null && $aplicadas > $maestra && $incoherente === null) {
+                $incoherente = ['grupo' => $grupoFila, 'aplicadas' => $aplicadas, 'maestra' => $maestra];
+            }
+
             $filas[] = [
                 'grupo' => $grupoFila,
                 'dimension' => $dim,
@@ -131,11 +139,17 @@ final class ResultadosService
                 'participantesB' => $partB,
                 'aplicadas' => $aplicadas,
                 'maestra' => $maestra,
-                'cobertura' => ($maestra !== null && $maestra > 0)
+                'cobertura' => ($maestra !== null && $maestra > 0 && $aplicadas <= $maestra)
                     ? round(100 * $aplicadas / $maestra, 1)
                     : null,
                 'gauges' => $this->gaugesDe($fila, $columnasGauge),
             ];
+        }
+
+        if ($incoherente !== null) {
+            $notas[] = 'La tabulación vigente trae ' . $incoherente['aplicadas']
+                . ' aplicadas para "' . $incoherente['grupo'] . '" pero la maestra de esta evaluación es '
+                . $incoherente['maestra'] . ': corresponde a otra evaluación; por eso la cobertura no se calcula.';
         }
 
         return [

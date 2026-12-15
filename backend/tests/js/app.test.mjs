@@ -20,6 +20,7 @@ import {
   filasDeDimension,
   filaPorGrupo,
   formatearPuntaje,
+  evaluacionPorDefecto,
   claveCache,
   debePurgar,
   etiquetaCiudad,
@@ -227,6 +228,18 @@ test('filasDeDimension y filaPorGrupo seleccionan sobre lo normalizado', () => {
   assert.equal(filaPorGrupo(vm.filas, 'Area_1', 'VP de Riesgos').grupo, 'VP de Riesgos');
   assert.equal(filaPorGrupo(vm.filas, 'Area_1', 'General'), null, 'el grupo tiene que existir en esa dimensión');
   assert.equal(filaPorGrupo(vm.filas, 'Entidad', 'General').grupo, 'General');
+});
+
+test('la evaluación por defecto es la de mayor maestra, no la primera de la lista', () => {
+  const lista = [
+    { id: 'chica', activos: 41 },
+    { id: 'grande', activos: 3170 },
+    { id: 'media', activos: 687 },
+  ];
+  assert.equal(evaluacionPorDefecto(lista).id, 'grande');
+  assert.equal(evaluacionPorDefecto([{ id: 'a', activos: 0 }, { id: 'b', activos: 0 }]).id, 'a', 'sin gente en ninguna, la primera');
+  assert.equal(evaluacionPorDefecto([]), null);
+  assert.equal(evaluacionPorDefecto(null), null);
 });
 
 test('un puntaje se muestra con coma decimal y el vacío como Sin dato', () => {
