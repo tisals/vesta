@@ -1,0 +1,96 @@
+<?php
+/**
+ * Caché de snapshots de pestaña en disco.
+ *
+ * La clave es la pestaña + la cantidad de filas del snapshot, así un cambio de
+ * tamaño no pisa una entrada vieja sin volver a leer. El TTL (60 s por defecto)
+ * acota lo viejo que puede quedar un dato.
+ *
+ * No se cachea el resultado de un cálculo, solo la lectura cruda: si mañana una
+ * fórmula cambia, el snapshot viejo sigue siendo válido.
+ */
+
+namespace App;
+
+final class CacheConexion implements ConnectionLayer
+{
+    private ?array $tabs = null;
+
+    public function __construct(
+        private ConnectionLayer $interna,
+        private string $dir,
+        private int $ttl = 60
+    ) {
+    }
+
+    public function nombre(): string
+    {
+        return $this->interna->nombre();
+    }
+
+    public function tabs(): array
+    {
+        if ($this->tabs === null) {
+            $this->tabs = $this->interna->tabs();
+        }
+        return $this->tabs;
+    }
+
+    public function leer(string $tab): array
+    {
+        $slug = self::slug($tab);
+        $archivo = $this->masReciente($slug);
+
+        if ($archivo !== null && (time() - (int)filemtime($archivo)) < $this->ttl) {
+            $json = json_decode((string)file_get_contents($archivo), true);
+            if (is_array($json) && isset($json['encabezado'], $json['filas'])) {
+                return ['encabezado' => $json['encabezado'], 'filas' => $json['filas']];
+            }
+        }
+
+        $datos = $this->interna->leer($tab);
+        $this->guardar($slug, $tab, $datos);
+        return $datos;
+    }
+
+    private function masReciente(string $slug): ?string
+    {
+        $archivos = glob($this->dir . '/' . $slug . '-*.json') ?: [];
+        $masNuevo = null;
+        $masReciente = -1;
+        foreach ($archivos as $archivo) {
+            $mtime = (int)filemtime($archivo);
+            if ($mtime > $masReciente) {
+                $masReciente = $mtime;
+                $masNuevo = $archivo;
+            }
+        }
+        return $masNuevo;
+    }
+
+    private function guardar(string $slug, string $tab, array $datos): void
+    {
+        if (!is_dir($this->dir) && !@mkdir($this->dir, 0777, true) && !is_dir($this->dir)) {
+            throw new \RuntimeException("No se pudo crear el directorio de caché: {$this->dir}");
+        }
+        $filas = $datos['filas'] ?? [];
+        $archivo = $this->dir . '/' . $slug . '-' . count($filas) . '.json';
+        $json = json_encode([
+            'tab' => $tab,
+            'filas' => count($filas),
+            'guardadoEn' => time(),
+            'encabezado' => $datos['encabezado'] ?? [],
+            'filas' => $filas,
+        ], JSON_UNESCAPED_UNICODE);
+        if ($json === false) {
+            throw new \RuntimeException("No se pudo serializar el snapshot de '{$tab}'.");
+        }
+        file_put_contents($archivo, $json);
+    }
+
+    private static function slug(string $tab): string
+    {
+        $slug = strtolower((string)preg_replace('/[^A-Za-z0-9]+/', '-', $tab));
+        return trim($slug, '-') ?: 'tab';
+    }
+}

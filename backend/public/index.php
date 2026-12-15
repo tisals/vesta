@@ -27,10 +27,27 @@ spl_autoload_register(static function (string $class) use ($root): void {
     }
 });
 
-require_once $root . '/config/routes.php';
-
 $factory = new App\GoogleClientFactory($root . '/secrets');
-$router = new App\Router();
+
+/*
+ * Orígenes cruzados permitidos. La PWA y la API pueden quedar en el mismo
+ * origen (no hace falta CORS), pero si el bundle estático vive en otro host,
+ * esta es la lista blanca. Nunca '*'.
+ */
+$origenes = array_values(array_filter(array_map(
+    'trim',
+    explode(',', (string)($_ENV['APP_ORIGINS'] ?? ''))
+)));
+$router = new App\Router($origenes);
+
+/** La capa de conexión con caché de snapshots: una sola por request. */
+$conexion = null;
+$capa = static function () use ($root, &$conexion): App\ConnectionLayer {
+    if ($conexion === null) {
+        $conexion = App\FabricaConexion::conCache(App\FabricaConexion::desdeEntorno($root), $root);
+    }
+    return $conexion;
+};
 
 /** helper: responder JSON */
 $json = static function ($data, int $code = 200): void {
@@ -40,14 +57,56 @@ $json = static function ($data, int $code = 200): void {
 };
 
 // ------------------------------------------------------------------ salud ----
-$router->get('/api/salud', function () use ($factory, $json): void {
+$router->get('/api/salud', function () use ($factory, $capa, $json): void {
     $json([
         'ok' => true,
         'modo' => $factory->isServiceAccount() ? 'service account' : 'oauth',
         'autorizado' => $factory->hasRefreshToken(),
+        'capa' => $capa()->nombre(),
         'sheet_registro' => $_ENV['GOOGLE_SHEET_REGISTRO_ID'] ?? null,
         'sheet_maestra' => $_ENV['GOOGLE_SHEET_MAESTRA_ID'] ?? null,
     ]);
+});
+
+// ------------------------------------------------- la PWA de lectura (BRP) ----
+// Solo lectura: la PWA consulta, no escribe. La escritura sigue siendo AppSheet.
+
+/** Selector de evaluación: qué hay, de qué entidad y con cuánta gente. */
+$router->get('/api/evaluaciones', function () use ($capa, $json): void {
+    try {
+        $conexion = $capa();
+        $servicio = new App\EvaluacionesService($conexion);
+        $json(['ok' => true, 'fuente' => $conexion->nombre(), 'evaluaciones' => $servicio->listar()]);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+});
+
+/** Cobertura y asistencia de una evaluación, con sus filtros. */
+$router->get('/api/cobertura', function () use ($capa, $json): void {
+    $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
+    if ($evaluacion === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
+        return;
+    }
+    $filtros = [];
+    foreach ([
+        'entidad', 'ciudad', 'region', 'area_1', 'area_2', 'area_3', 'area_4',
+        'cargo', 'sede', 'forma', 'dimension', 'desde', 'hasta',
+    ] as $clave) {
+        $valor = trim((string)($_GET[$clave] ?? ''));
+        if ($valor !== '') {
+            $filtros[$clave] = $valor;
+        }
+    }
+    try {
+        $conexion = $capa();
+        $servicio = new App\CoverageService($conexion);
+        $payload = $servicio->calcular($evaluacion, $filtros);
+        $json(['ok' => true, 'fuente' => $conexion->nombre()] + $payload);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
 });
 
 // ------------------------------------------------------- authorizing --------

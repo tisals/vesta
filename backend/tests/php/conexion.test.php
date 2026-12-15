@@ -1,0 +1,189 @@
+<?php
+/**
+ * Capa de conexión: contrato, implementaciones y caché de snapshots.
+ *
+ * Lo que se verifica acá es el contrato, no el dato: que el negocio hable con
+ * una interface, que MySQL sea un stub honesto, que la fábrica no construya el
+ * cliente de Google sin credencial y que la caché respete el TTL y la clave
+ * por pestaña + cantidad de filas.
+ *
+ * Run: php tests/php/conexion.test.php
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/harness.php';
+
+use App\CacheConexion;
+use App\ConnectionLayer;
+use App\FabricaConexion;
+use App\FixtureAdapter;
+use App\MySQLAdapter;
+
+/** Conexión que cuenta cuántas veces le leen una pestaña. */
+final class ConexionContadora implements ConnectionLayer
+{
+    public int $lecturas = 0;
+    private array $tabs;
+
+    public function __construct(array $tabs = null)
+    {
+        $this->tabs = $tabs ?? [
+            'Empleados' => ['encabezado' => ['id', 'Estado'], 'filas' => [['1', '1'], ['2', '1']]],
+            'Asistencias' => ['encabezado' => ['Id_empleado', 'estado'], 'filas' => [['1', '20']]],
+        ];
+    }
+
+    public function nombre(): string
+    {
+        return 'contadora';
+    }
+
+    public function tabs(): array
+    {
+        return array_keys($this->tabs);
+    }
+
+    public function leer(string $tab): array
+    {
+        $this->lecturas++;
+        if (!isset($this->tabs[$tab])) {
+            throw new \RuntimeException("La pestaña '{$tab}' no existe.");
+        }
+        return $this->tabs[$tab];
+    }
+}
+
+// --------------------------------------------------------------------------
+Prueba::grupo('contrato de la interface');
+
+$fixture = new FixtureAdapter();
+Prueba::igual('fixture', $fixture->nombre(), 'la implementación de prueba se identifica como fixture');
+Prueba::afirmar(in_array('Empleados', $fixture->tabs(), true), 'el fixture expone la pestaña Empleados');
+Prueba::afirmar(in_array('Asistencias', $fixture->tabs(), true), 'el fixture expone la pestaña Asistencias');
+Prueba::afirmar(in_array('resultados', $fixture->tabs(), true), 'el fixture expone la pestaña resultados');
+$tabla = $fixture->leer('Empleados');
+Prueba::afirmar(isset($tabla['encabezado'], $tabla['filas']), 'leer() devuelve encabezado y filas');
+Prueba::afirmar(is_array($tabla['encabezado']) && $tabla['encabezado'] !== [], 'el encabezado no está vacío');
+Prueba::afirmar($tabla['filas'] !== [], 'el fixture trae filas');
+
+$error = null;
+try {
+    $fixture->leer('NoExiste');
+} catch (\Throwable $e) {
+    $error = $e->getMessage();
+}
+Prueba::contiene('NoExiste', (string)$error, 'pedir una pestaña que no existe dice cuál es');
+
+// --------------------------------------------------------------------------
+Prueba::grupo('MySQLAdapter es un stub honesto');
+
+$mysql = new MySQLAdapter();
+Prueba::igual('mysql', $mysql->nombre(), 'se identifica como mysql');
+$error = null;
+try {
+    $mysql->tabs();
+} catch (\Throwable $e) {
+    $error = $e->getMessage();
+}
+Prueba::contiene('no configurado', strtolower((string)$error), 'tabs() tira "no configurado", no datos inventados');
+$error = null;
+try {
+    $mysql->leer('Empleados');
+} catch (\Throwable $e) {
+    $error = $e->getMessage();
+}
+Prueba::contiene('no configurado', strtolower((string)$error), 'leer() tira "no configurado"');
+
+// --------------------------------------------------------------------------
+Prueba::grupo('la fábrica no necesita credencial para construir');
+
+$_ENV['ASISTENCIA_FIXTURE'] = '1';
+$desdeFixture = FabricaConexion::desdeEntorno();
+Prueba::igual('fixture', $desdeFixture->nombre(), 'con ASISTENCIA_FIXTURE=1 la fábrica devuelve el fixture');
+unset($_ENV['ASISTENCIA_FIXTURE']);
+
+$sinFlag = FabricaConexion::desdeEntorno();
+Prueba::igual('sheet', $sinFlag->nombre(), 'sin el flag, la fábrica devuelve el adapter de Sheets');
+Prueba::afirmar($sinFlag instanceof \App\SheetAdapter, 'es un SheetAdapter');
+/* Construir no puede tocar Google: el cliente se crea recién al leer. */
+Prueba::afirmar(true, 'la fábrica construyó sin credencial');
+
+/* El adapter real, sin credencial, falla al leer y lo dice. */
+$error = null;
+try {
+    $sinFlag->leer('Empleados');
+} catch (\Throwable $e) {
+    $error = $e->getMessage();
+}
+Prueba::afirmar($error !== null, 'leer sin credencial tira un error explícito');
+Prueba::afirmar(
+    $error === null || !str_contains($error, 'private_key'),
+    'el error no filtra material de credencial'
+);
+
+// --------------------------------------------------------------------------
+Prueba::grupo('caché de snapshots (TTL + clave por pestaña y filas)');
+
+$dir = sys_get_temp_dir() . '/asistencia-cache-' . bin2hex(random_bytes(4));
+mkdir($dir, 0777, true);
+
+$interna = new ConexionContadora();
+$cache = new CacheConexion($interna, $dir, 60);
+
+$primera = $cache->leer('Empleados');
+Prueba::igual(1, $interna->lecturas, 'la primera lectura va a la fuente');
+$segunda = $cache->leer('Empleados');
+Prueba::igual(1, $interna->lecturas, 'la segunda lectura sale de la caché');
+Prueba::igual($primera, $segunda, 'la caché devuelve el mismo snapshot');
+
+$archivos = glob($dir . '/empleados-*.json');
+Prueba::igual(1, count($archivos), 'se escribió un solo archivo por pestaña');
+Prueba::contiene('empleados-2.json', implode(',', $archivos), 'el nombre del archivo lleva la cantidad de filas');
+
+/* Otra pestaña no comparte la entrada de caché. */
+$cache->leer('Asistencias');
+Prueba::igual(2, $interna->lecturas, 'otra pestaña se lee de la fuente');
+Prueba::igual(2, count(glob($dir . '/*.json')), 'cada pestaña tiene su archivo');
+
+/* Vencido el TTL, se relee. */
+$vencida = new CacheConexion($interna, $dir, 0);
+$vencida->leer('Empleados');
+Prueba::igual(3, $interna->lecturas, 'con TTL 0 se relee de la fuente');
+
+/*
+ * Si la hoja crece, el snapshot nuevo no pisa el anterior: la clave del archivo
+ * lleva la cantidad de filas.
+ *
+ * Va con TTL 0 porque una entrada fresca no se puede invalidar "por tamaño"
+ * sin leer la fuente primero, y leer para decidir si hay que leer cuesta lo
+ * mismo que leer. Lo que se verifica acá es que el snapshot viejo y el nuevo
+ * conviven, no que la caché adivine el tamaño.
+ */
+$interna2 = new ConexionContadora([
+    'Empleados' => ['encabezado' => ['id', 'Estado'], 'filas' => [['1', '1'], ['2', '1'], ['3', '1']]],
+]);
+$crece = new CacheConexion($interna2, $dir, 0);
+$crece->leer('Empleados');
+Prueba::igual(1, $interna2->lecturas, 'el snapshot de otro tamaño se lee de la fuente');
+Prueba::afirmar(
+    count(glob($dir . '/empleados-*.json')) >= 2,
+    'la clave por cantidad de filas deja las dos entradas'
+);
+
+/* Un archivo corrupto no rompe: se relee de la fuente. */
+file_put_contents($dir . '/asistencias-1.json', 'esto no es json');
+$roto = new CacheConexion($interna, $dir, 60);
+try {
+    $roto->leer('Asistencias');
+    Prueba::afirmar(true, 'un snapshot corrupto se relee sin romper');
+} catch (\Throwable $e) {
+    Prueba::afirmar(false, 'un snapshot corrupto no debe romper: ' . $e->getMessage());
+}
+
+foreach (glob($dir . '/*.json') ?: [] as $f) {
+    unlink($f);
+}
+rmdir($dir);
+
+Prueba::cerrar();
