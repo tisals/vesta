@@ -1,0 +1,116 @@
+<?php
+/**
+ * SheetAdapter — la implementación de ConnectionLayer que habla con Google
+ * Sheets, vía el GoogleClientFactory que ya existe en el módulo.
+ *
+ * Dos decisiones que el documento de feature fija:
+ *
+ *   - Las pestañas se resuelven por NOMBRE con spreadsheets()->get(), el mismo
+ *     criterio que CruceWriter::tabId(). Nunca por gid: el gid cambia cuando
+ *     alguien borra y recrea una pestaña.
+ *   - Se lee con valueRenderOption=FORMATTED_VALUE, que es lo que devuelve la
+ *     hoja tal como se ve (fechas dd/mm/yyyy hh:mm, números con su formato).
+ *     El servicio normaliza después.
+ *
+ * El cliente de Google se construye recién al leer: construir el adapter no
+ * puede fallar por falta de credencial, así el resto de la app sigue viva.
+ */
+
+namespace App;
+
+use Google\Service\Sheets;
+
+final class SheetAdapter implements ConnectionLayer
+{
+    private ?Sheets $sheets = null;
+
+    /** @var string[]|null */
+    private ?array $tabs = null;
+
+    public function __construct(
+        private GoogleClientFactory $factory,
+        private string $spreadsheetId
+    ) {
+    }
+
+    public function nombre(): string
+    {
+        return 'sheet';
+    }
+
+    public function tabs(): array
+    {
+        if ($this->tabs !== null) {
+            return $this->tabs;
+        }
+        $this->exigirId();
+
+        $meta = $this->servicio()->spreadsheets()->get($this->spreadsheetId);
+        $titulos = [];
+        foreach ($meta->getSheets() as $hoja) {
+            $titulos[] = (string)$hoja->getProperties()->getTitle();
+        }
+        return $this->tabs = $titulos;
+    }
+
+    public function leer(string $tab): array
+    {
+        $this->exigirId();
+
+        if (!in_array($tab, $this->tabs(), true)) {
+            throw new \RuntimeException(
+                "La pestaña '{$tab}' no existe en la hoja. Disponibles: " . implode(', ', $this->tabs())
+            );
+        }
+
+        /* El nombre va entre comillas simples; una comilla interna se duplica. */
+        $rango = "'" . str_replace("'", "''", $tab) . "'";
+        $respuesta = $this->servicio()->spreadsheets()->values()->get(
+            $this->spreadsheetId,
+            $rango,
+            ['valueRenderOption' => 'FORMATTED_VALUE']
+        );
+
+        $valores = $respuesta->getValues() ?: [];
+        if (!$valores) {
+            return ['encabezado' => [], 'filas' => []];
+        }
+
+        $encabezado = array_map([self::class, 'texto'], (array)array_shift($valores));
+        $ancho = count($encabezado);
+        $filas = [];
+        foreach ($valores as $fila) {
+            $fila = array_map([self::class, 'texto'], (array)$fila);
+            /* La API recorta las celdas vacías del final: se rellena hasta el ancho del encabezado. */
+            if (count($fila) < $ancho) {
+                $fila = array_pad($fila, $ancho, '');
+            }
+            $filas[] = $fila;
+        }
+
+        return ['encabezado' => $encabezado, 'filas' => $filas];
+    }
+
+    private function servicio(): Sheets
+    {
+        if ($this->sheets === null) {
+            $this->sheets = new Sheets($this->factory->client());
+        }
+        return $this->sheets;
+    }
+
+    private function exigirId(): void
+    {
+        if ($this->spreadsheetId === '') {
+            throw new \RuntimeException('Falta GOOGLE_SHEET_MAESTRA_ID en el entorno: no se puede leer la hoja.');
+        }
+    }
+
+    private static function texto($celda): string
+    {
+        if ($celda === null || is_array($celda) || is_object($celda)) {
+            return '';
+        }
+        return (string)$celda;
+    }
+}

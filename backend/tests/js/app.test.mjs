@@ -1,0 +1,154 @@
+/**
+ * Reglas puras de la PWA: resolución de la URL de API, formato de números y
+ * normalización del payload que devuelve el backend.
+ *
+ * Lo que se verifica es que la app no invente datos: un null del backend llega
+ * a la pantalla como "Sin dato", nunca como 0 ni como NaN.
+ *
+ * Run: node --test tests/js/
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  resolverApiBase,
+  construirUrl,
+  formatearPorcentaje,
+  formatearEntero,
+  normalizarCobertura,
+  claveCache,
+  debePurgar,
+  etiquetaCiudad,
+  fechaCorta,
+} from '../../public/pwa/js/app.mjs';
+
+const HREF = 'https://brp.deseguridad.net/';
+
+test('la base de API relativa se resuelve contra la URL del documento', () => {
+  assert.equal(resolverApiBase('./api', HREF), 'https://brp.deseguridad.net/api');
+  assert.equal(
+    resolverApiBase('./api', 'https://brp.deseguridad.net/pwa/index.html'),
+    'https://brp.deseguridad.net/pwa/api',
+  );
+  assert.equal(resolverApiBase('api', HREF), 'https://brp.deseguridad.net/api');
+});
+
+test('una base absoluta se respeta tal cual', () => {
+  assert.equal(resolverApiBase('https://api.deseguridad.net/api', HREF), 'https://api.deseguridad.net/api');
+  assert.equal(resolverApiBase('http://localhost:8090/api', HREF), 'http://localhost:8090/api');
+});
+
+test('una base mal formada no rompe: se devuelve vacía', () => {
+  assert.equal(resolverApiBase('', HREF), '');
+  assert.equal(resolverApiBase(null, HREF), '');
+  assert.equal(resolverApiBase(undefined, HREF), '');
+});
+
+test('construirUrl arma el endpoint y descarta los filtros vacíos', () => {
+  const url = construirUrl('https://brp.deseguridad.net/api', 'cobertura', {
+    evaluacion: '8f90ad9f',
+    entidad: '',
+    ciudad: '11001',
+    desde: null,
+  });
+  assert.equal(url, 'https://brp.deseguridad.net/api/cobertura?evaluacion=8f90ad9f&ciudad=11001');
+});
+
+test('construirUrl sin parámetros no deja signo de pregunta', () => {
+  assert.equal(construirUrl('https://x/api', 'evaluaciones', {}), 'https://x/api/evaluaciones');
+  assert.equal(construirUrl('https://x/api', 'evaluaciones', undefined), 'https://x/api/evaluaciones');
+});
+
+test('un porcentaje nulo se muestra como Sin dato, no como 0', () => {
+  assert.equal(formatearPorcentaje(null), 'Sin dato');
+  assert.equal(formatearPorcentaje(undefined), 'Sin dato');
+  assert.equal(formatearPorcentaje(NaN), 'Sin dato');
+});
+
+test('un porcentaje real se muestra con coma decimal', () => {
+  assert.equal(formatearPorcentaje(86.5), '86,5 %');
+  assert.equal(formatearPorcentaje(0), '0,0 %');
+  assert.equal(formatearPorcentaje(89), '89,0 %');
+});
+
+test('un entero nulo se muestra como Sin dato', () => {
+  assert.equal(formatearEntero(null), 'Sin dato');
+  assert.equal(formatearEntero(undefined), 'Sin dato');
+});
+
+test('un entero real se muestra con separador de miles', () => {
+  assert.equal(formatearEntero(0), '0');
+  assert.equal(formatearEntero(999), '999');
+  assert.equal(formatearEntero(2741), '2.741');
+  assert.equal(formatearEntero(3432), '3.432');
+});
+
+test('normalizarCobertura tolera un payload vacío sin romper', () => {
+  const vm = normalizarCobertura(null);
+  assert.equal(vm.cobertura.asistencia, null);
+  assert.equal(vm.denominadores.asistencia, null);
+  assert.equal(vm.totales.asistentes, null, 'sin payload, asistentes es null y no undefined');
+  assert.deepEqual(vm.porDia, []);
+  assert.deepEqual(vm.porMunicipio, []);
+  assert.deepEqual(vm.porGrupo, []);
+  assert.deepEqual(vm.notas, []);
+});
+
+test('normalizarCobertura conserva los null del backend', () => {
+  const vm = normalizarCobertura({
+    meta: { recibidos: null, aplicadas: null, anuladas: null, sinDiligencia: null, retirados: null, faltantes: null },
+    cobertura: { oficial: null, bruta: null, asistencia: 86.5 },
+    denominadores: { oficial: null, bruta: null, asistencia: 3169 },
+    totales: { asistentes: 2741 },
+    porDia: [{ fecha: '2026-10-01', conteo: 18 }],
+    porMunicipio: [{ codigo: '11001', nombre: 'BOGOTÁ. D.C.', forma: 'B', maestros: 1234, asistentes: 1101, cobertura: 89.2 }],
+    porGrupo: [{ dimension: 'Area_1', grupo: 'Vicepresidencia Comercial', maestra: 1907, asistentes: 1552, cobertura: 81.4 }],
+    estadoProceso: { corteAsistencia: '2026-11-17', tabulacion: null, cierreRetiros: null },
+    fuentes: { resultados: { filas: 1, actualizadoEn: null } },
+    notas: ['La meta del cliente no está en el Sheet'],
+  });
+  assert.equal(vm.meta.recibidos, null);
+  assert.equal(vm.cobertura.oficial, null);
+  assert.equal(vm.cobertura.asistencia, 86.5);
+  assert.equal(vm.denominadores.asistencia, 3169);
+  assert.equal(vm.totales.asistentes, 2741, 'los asistentes sobreviven a la normalización');
+  assert.equal(vm.porDia.length, 1);
+  assert.equal(vm.porMunicipio[0].codigo, '11001');
+  assert.equal(vm.porGrupo[0].dimension, 'Area_1');
+  assert.equal(vm.estadoProceso.tabulacion, null);
+  assert.equal(vm.fuentes.resultados.filas, 1);
+  assert.equal(vm.hayTabulacion, true);
+});
+
+test('normalizarCobertura marca que no hay tabulación cuando resultados viene en 0', () => {
+  const vm = normalizarCobertura({ fuentes: { resultados: { filas: 0, actualizadoEn: null } } });
+  assert.equal(vm.hayTabulacion, false);
+  assert.equal(vm.fuentes.resultados.filas, 0);
+});
+
+test('una fila de municipio sin código se rotula (Sin ciudad)', () => {
+  assert.equal(etiquetaCiudad({ codigo: null, nombre: '(Sin ciudad)' }), '(Sin ciudad)');
+  assert.equal(etiquetaCiudad({ codigo: '11001', nombre: 'BOGOTÁ. D.C.' }), 'BOGOTÁ. D.C.');
+  assert.equal(etiquetaCiudad({ codigo: '99999', nombre: null }), '(Sin ciudad)');
+  assert.equal(etiquetaCiudad(null), '(Sin ciudad)');
+});
+
+test('la fecha ISO se muestra dd/mm/yyyy', () => {
+  assert.equal(fechaCorta('2026-10-01'), '01/10/2026');
+  assert.equal(fechaCorta('2026-10-01T08:30:00'), '01/10/2026');
+  assert.equal(fechaCorta(null), 'Sin dato');
+  assert.equal(fechaCorta(''), 'Sin dato');
+});
+
+test('la clave de caché lleva el usuario y la evaluación', () => {
+  assert.equal(claveCache('ana', '8f90ad9f'), 'brp_cache_ana_8f90ad9f');
+  assert.equal(claveCache('ana', '8f90ad9f'), claveCache('ana', '8f90ad9f'));
+  assert.notEqual(claveCache('ana', '8f90ad9f'), claveCache('bob', '8f90ad9f'));
+});
+
+test('la caché se purga cuando cambia el usuario', () => {
+  assert.equal(debePurgar('ana', 'bob'), true);
+  assert.equal(debePurgar('ana', 'ana'), false);
+  assert.equal(debePurgar(null, 'ana'), false);
+  assert.equal(debePurgar('ana', null), true);
+});

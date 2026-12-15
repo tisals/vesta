@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cobertura BRP — lectura</title>
+
+<meta name="theme-color" content="#004843">
+<meta name="description" content="Cobertura, resultados y mapa de riesgo del BRP. Solo lectura.">
+
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./iconos/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cobertura BRP">
+
+<link rel="icon" type="image/png" sizes="192x192" href="./iconos/icon-192.png">
+<link rel="stylesheet" href="./css/estilos.css">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="shell">
+    <div>
+      <h1>Cobertura BRP</h1>
+      <p>Consulta de cobertura, asistencia y riesgo. Solo lectura: no se marca nada acá.</p>
+    </div>
+    <div class="header-meta">
+      <span class="insignia" id="insignia-fuente" hidden></span>
+      <span class="insignia" id="insignia-corte" hidden></span>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Secciones">
+  <div class="shell">
+    <button class="tab" role="tab" id="tab-cobertura" aria-controls="panel-cobertura" aria-selected="true" data-tab="cobertura">Cobertura</button>
+    <button class="tab" role="tab" id="tab-resultados" aria-controls="panel-resultados" aria-selected="false" data-tab="resultados">Resultados</button>
+    <button class="tab" role="tab" id="tab-mapa" aria-controls="panel-mapa" aria-selected="false" data-tab="mapa">Mapa de riesgo</button>
+    <button class="tab" role="tab" id="tab-pruebas" aria-controls="panel-pruebas" aria-selected="false" data-tab="pruebas">Pruebas adicionales</button>
+  </div>
+</nav>
+
+<main class="shell">
+
+  <!-- ------------------------------------------------------------ Cobertura -->
+  <section class="panel" id="panel-cobertura" role="tabpanel" aria-labelledby="tab-cobertura" data-activo="true">
+
+    <div class="param-panel">
+      <div class="param-grid">
+        <div class="campo">
+          <label for="f-evaluacion">Evaluación</label>
+          <select id="f-evaluacion"></select>
+        </div>
+        <div class="campo">
+          <label for="f-entidad">Entidad</label>
+          <input id="f-entidad" type="text" placeholder="Todas" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="f-ciudad">Ciudad</label>
+          <select id="f-ciudad"><option value="">Todas</option></select>
+        </div>
+        <div class="campo">
+          <label for="f-dimension">Agrupar por</label>
+          <select id="f-dimension">
+            <option value="Area_1">Área 1</option>
+            <option value="Area_2">Área 2</option>
+            <option value="Area_3">Área 3</option>
+            <option value="Region">Regional</option>
+            <option value="Ciudad">Ciudad</option>
+            <option value="Desc_Cargo">Cargo</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="f-desde">Desde</label>
+          <input id="f-desde" type="date">
+        </div>
+        <div class="campo">
+          <label for="f-hasta">Hasta</label>
+          <input id="f-hasta" type="date">
+        </div>
+      </div>
+      <div class="acciones-filtro">
+        <button class="boton" id="btn-aplicar" type="button">Aplicar filtros</button>
+        <button class="boton secundario" id="btn-limpiar" type="button">Limpiar</button>
+        <span id="resumen-filtros" class="ayuda"></span>
+      </div>
+    </div>
+
+    <div id="aviso-cobertura" class="estado" hidden></div>
+
+    <div class="tarjetas">
+      <div class="tarjeta destacada">
+        <p class="rotulo">Cobertura de asistencia</p>
+        <p class="valor" id="kpi-asistencia">—</p>
+        <p class="detalle" id="kpi-asistencia-detalle">Sin cargar</p>
+      </div>
+      <div class="tarjeta">
+        <p class="rotulo">Cobertura oficial</p>
+        <p class="valor sin-dato" id="kpi-oficial">Sin dato</p>
+        <p class="detalle" id="kpi-oficial-detalle">Necesita meta y retiros del cliente</p>
+      </div>
+      <div class="tarjeta">
+        <p class="rotulo">Cobertura bruta</p>
+        <p class="valor sin-dato" id="kpi-bruta">Sin dato</p>
+        <p class="detalle" id="kpi-bruta-detalle">Necesita la meta del cliente</p>
+      </div>
+      <div class="tarjeta">
+        <p class="rotulo">Asistentes</p>
+        <p class="valor" id="kpi-asistentes">—</p>
+        <p class="detalle" id="kpi-asistentes-detalle">Sin cargar</p>
+      </div>
+    </div>
+
+    <div class="bloque">
+      <h2>Asistencia por día</h2>
+      <p class="ayuda">Empleados distintos con asistencia registrada, por día de programación.</p>
+      <div class="histograma" id="histograma"></div>
+    </div>
+
+    <div class="bloque">
+      <h2>Por ciudad</h2>
+      <p class="ayuda">Maestra = empleados activos de la ciudad y la forma. Cobertura = asistentes sobre maestra.</p>
+      <div class="tabla-scroll">
+        <table id="tabla-ciudad">
+          <thead>
+            <tr>
+              <th>Ciudad</th>
+              <th>Forma</th>
+              <th class="num">Maestra</th>
+              <th class="num">Asistentes</th>
+              <th class="num">Cobertura</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bloque">
+      <h2>Por grupo ocupacional</h2>
+      <p class="ayuda" id="ayuda-grupo">El grupo sale de la columna de agrupamiento, no de una columna copiada.</p>
+      <div class="tabla-scroll">
+        <table id="tabla-grupo">
+          <thead>
+            <tr>
+              <th>Grupo</th>
+              <th class="num">Maestra</th>
+              <th class="num">Asistentes</th>
+              <th class="num">Cobertura</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bloque" id="bloque-notas">
+      <h2>Qué no se puede afirmar todavía</h2>
+      <ul class="notas" id="notas"></ul>
+    </div>
+
+  </section>
+
+  <!-- ----------------------------------------------------------- Resultados -->
+  <section class="panel" id="panel-resultados" role="tabpanel" aria-labelledby="tab-resultados">
+    <div class="pendiente">
+      <h2>Resultados del BRP</h2>
+      <p>Falta conectar la lectura de la tabulación: los seis gauges (intralaboral, estrés y extralaboral en forma A y B)
+        con sus baremos por dimensión. No se muestra ningún número estimado.</p>
+    </div>
+  </section>
+
+  <!-- --------------------------------------------------------- Mapa de riesgo -->
+  <section class="panel" id="panel-mapa" role="tabpanel" aria-labelledby="tab-mapa">
+    <div class="pendiente">
+      <h2>Mapa de riesgo</h2>
+      <p>Falta la matriz de grupos por dimensiones. Cada celda es color, sin números: el color es el nivel de riesgo del dato.</p>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------- Pruebas adicionales -->
+  <section class="panel" id="panel-pruebas" role="tabpanel" aria-labelledby="tab-pruebas">
+    <div class="pendiente">
+      <h2>Pruebas adicionales</h2>
+      <p>Faltan las pruebas complementarias del proceso (no las del cuestionario). Se muestran cuando estén tabuladas.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="pie">
+  <div class="shell">
+    <span>Cobertura BRP · lectura</span>
+    <span id="pie-fuente"></span>
+    <span id="pie-actualizado"></span>
+  </div>
+</footer>
+
+<!-- La URL de la API se configura en este archivo, y solo acá. -->
+<script src="./config.js"></script>
+<script type="module" src="./js/app.mjs"></script>
+</body>
+</html>

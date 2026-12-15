@@ -1,0 +1,467 @@
+/* ============================================================================
+   PWA de lectura BRP — hoja de estilos
+
+   Los 10 tokens de la paleta son los únicos colores permitidos. Todo lo demás
+   se deriva de ellos: si aparece un hex suelto más abajo, es un error.
+
+   Reglas de layout del estándar:
+   - box-sizing: border-box primero.
+   - Todo vive dentro de .shell: un solo ancho para cabecera, contenido y pie.
+   - Máximo 4 columnas en escritorio, 2 en tablet, 1 en móvil.
+   - Las tablas tienen su propio overflow-x: el scroll va dentro de la tabla,
+     nunca en la página.
+   - Objetivos táctiles de 44px como mínimo.
+   ============================================================================ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  --color-principal:         #009188;
+  --color-principal-oscuro:  #004843;
+  --color-principal-claro:   #AFFFF9;
+  --color-secundario:        #B35524;
+  --color-secundario-oscuro: #7D3A19;
+  --color-secundario-claro:  #EBB89D;
+  --color-enfasis:           #0070C0;
+  --color-texto:             #333333;
+  --color-fondos:            #F5F5F5;
+  --color-blanco:            #FFFFFF;
+
+  --surface-page:     var(--color-fondos);
+  --surface-card:     var(--color-blanco);
+  --surface-border:   rgba(0, 145, 136, 0.18);
+  --text-primary:     var(--color-texto);
+  --text-secondary:   #4A5A59;
+  --text-muted:       #5A6B6A;
+
+  --radio:      12px;
+  --radio-chico: 8px;
+  --sombra:     0 1px 2px rgba(0, 72, 67, 0.06), 0 8px 24px rgba(0, 72, 67, 0.06);
+  --shell:      1180px;
+  --tap:        44px;
+}
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+.shell {
+  width: 100%;
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* ------------------------------------------------------------------ header -- */
+
+.app-header {
+  background: var(--color-principal-oscuro);
+  color: var(--color-blanco);
+  padding: 20px 0 16px;
+}
+
+.app-header .shell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.app-header p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--color-principal-claro);
+}
+
+.header-meta {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.insignia {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--color-principal-claro);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* -------------------------------------------------------------------- tabs -- */
+
+.tabs {
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--surface-border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.tabs .shell {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs .shell::-webkit-scrollbar { display: none; }
+
+.tab {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 550;
+  padding: 0 14px;
+  height: var(--tap);
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--color-principal-oscuro);
+  border-bottom-color: var(--color-principal);
+}
+
+.tab:focus-visible { outline: 2px solid var(--color-enfasis); outline-offset: -3px; }
+
+/* ------------------------------------------------------------------- panel -- */
+
+main { padding: 20px 0 40px; }
+
+.panel { display: none; }
+.panel[data-activo="true"] { display: block; }
+
+.param-panel {
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radio);
+  padding: 16px;
+  box-shadow: var(--sombra);
+  margin-bottom: 20px;
+}
+
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.campo label {
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.campo select,
+.campo input {
+  height: var(--tap);
+  min-width: 0;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--color-blanco);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radio-chico);
+}
+
+.campo select:focus,
+.campo input:focus {
+  outline: 2px solid var(--color-enfasis);
+  outline-offset: 1px;
+}
+
+.acciones-filtro {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+button.boton {
+  appearance: none;
+  height: var(--tap);
+  padding: 0 18px;
+  border-radius: var(--radio-chico);
+  border: 1px solid var(--color-principal);
+  background: var(--color-principal);
+  color: var(--color-blanco);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.boton:hover { background: var(--color-principal-oscuro); border-color: var(--color-principal-oscuro); }
+
+button.boton.secundario {
+  background: transparent;
+  color: var(--color-principal-oscuro);
+}
+
+button.boton.secundario:hover { background: var(--color-principal-claro); }
+
+/* ------------------------------------------------------------------ tarjetas */
+
+.tarjetas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.tarjeta {
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radio);
+  padding: 16px;
+  box-shadow: var(--sombra);
+  min-width: 0;
+}
+
+.tarjeta .rotulo {
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin: 0 0 6px;
+}
+
+.tarjeta .valor {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--color-principal-oscuro);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tarjeta .valor.sin-dato {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tarjeta .detalle {
+  margin: 8px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.tarjeta.destacada { border-color: var(--color-principal); }
+
+/* ------------------------------------------------------------------ bloques */
+
+.bloque {
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radio);
+  padding: 16px;
+  box-shadow: var(--sombra);
+  margin-bottom: 20px;
+}
+
+.bloque h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--color-principal-oscuro);
+}
+
+.bloque .ayuda {
+  margin: 0 0 14px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------- histograma */
+
+.histograma {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 160px;
+  padding-top: 8px;
+  overflow-x: auto;
+}
+
+.barra-dia {
+  flex: 1 1 0;
+  min-width: 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 100%;
+  gap: 4px;
+}
+
+.barra-dia .relleno {
+  width: 100%;
+  background: linear-gradient(180deg, var(--color-principal) 0%, var(--color-principal-oscuro) 100%);
+  border-radius: 4px 4px 0 0;
+  min-height: 2px;
+}
+
+.barra-dia .conteo {
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.barra-dia .etiqueta {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------- tabla -- */
+
+.tabla-scroll { overflow-x: auto; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+thead th {
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--surface-border);
+  white-space: nowrap;
+}
+
+tbody td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(0, 72, 67, 0.06);
+}
+
+tbody tr:last-child td { border-bottom: 0; }
+
+td.num, th.num { text-align: right; }
+
+.pastilla {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-principal-claro);
+  color: var(--color-principal-oscuro);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.vacio {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* -------------------------------------------------------------------- notas */
+
+.notas {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.notas li { margin-bottom: 4px; }
+
+/* ------------------------------------------------------------------ estados */
+
+.estado {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--radio-chico);
+  background: var(--color-principal-claro);
+  color: var(--color-principal-oscuro);
+  font-size: 0.85rem;
+  margin-bottom: 16px;
+}
+
+.estado.error {
+  background: var(--color-secundario-claro);
+  color: var(--color-secundario-oscuro);
+}
+
+.estado strong { font-weight: 700; }
+
+.pendiente {
+  background: var(--surface-card);
+  border: 1px dashed var(--surface-border);
+  border-radius: var(--radio);
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.pendiente h2 { margin: 0 0 8px; font-size: 1rem; color: var(--color-principal-oscuro); }
+.pendiente p { margin: 0 auto; max-width: 60ch; font-size: 0.85rem; }
+
+/* --------------------------------------------------------------------- pie -- */
+
+.pie {
+  border-top: 1px solid var(--surface-border);
+  padding: 16px 0 28px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.pie .shell { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+
+/* ---------------------------------------------------------------- responsive */
+
+@media (max-width: 1023px) {
+  .param-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tarjetas   { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  body { font-size: 14px; }
+  .shell { padding: 0 14px; }
+  .param-grid { grid-template-columns: 1fr; }
+  .tarjetas   { grid-template-columns: 1fr; }
+  .tarjeta .valor { font-size: 1.75rem; }
+  .header-meta { margin-left: 0; }
+}
