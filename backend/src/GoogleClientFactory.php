@@ -154,13 +154,19 @@ class GoogleClientFactory
     /** The URL the psychologist has to open to grant access. */
     public function authUrl(): string
     {
+        /*
+         * createAuthUrl($scope, $queryParams): el scope va como PRIMER
+         * argumento y los params extra como segundo. Pasar un array asociativo
+         * como primero hace que la librería pegue sus valores como scopes
+         * ('...drive.file offline consent 1') y Google responde 400
+         * invalid_scope. access_type y prompt ya vienen configurados en
+         * oauthClient(); acá solo se suma include_granted_scopes.
+         */
         $client = $this->oauthClient();
-        return $client->createAuthUrl([
-            'scope' => implode(' ', self::SCOPES),
-            'access_type' => 'offline',
-            'prompt' => 'consent',
-            'include_granted_scopes' => true,
-        ]);
+        return $client->createAuthUrl(
+            implode(' ', self::SCOPES),
+            ['include_granted_scopes' => 'true']
+        );
     }
 
     /** Exchange the one-time code for a refresh token and store it. */

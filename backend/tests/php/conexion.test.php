@@ -18,6 +18,7 @@ use App\CacheConexion;
 use App\ConnectionLayer;
 use App\FabricaConexion;
 use App\FixtureAdapter;
+use App\GoogleClientFactory;
 use App\MySQLAdapter;
 
 /** Conexión que cuenta cuántas veces le leen una pestaña. */
@@ -185,5 +186,53 @@ foreach (glob($dir . '/*.json') ?: [] as $f) {
     unlink($f);
 }
 rmdir($dir);
+
+// --------------------------------------------------------------------------
+/*
+ * La URL de autorización: el scope tiene que llegar limpio a Google.
+ *
+ * createAuthUrl($scope, $queryParams) aplana su primer argumento como scopes:
+ * si ahí se le pasa un array asociativo ('scope' => ..., 'access_type' => ...),
+ * los VALORES se pegan como scopes y Google responde 400 invalid_scope
+ * ('...drive.file offline consent 1'). Este test clava el contrato para que
+ * no vuelva a pasar: el scope es exactamente SCOPES, nada más.
+ */
+Prueba::grupo('la URL de autorización lleva el scope limpio');
+
+$dirOAuth = sys_get_temp_dir() . '/asistencia-oauth-' . bin2hex(random_bytes(4));
+mkdir($dirOAuth, 0777, true);
+file_put_contents($dirOAuth . '/oauth-client.json', json_encode([
+    'web' => [
+        'client_id' => '000000000000-test.apps.googleusercontent.com',
+        'client_secret' => 'secreto-de-prueba',
+        'auth_uri' => 'https://accounts.google.com/o/oauth2/auth',
+        'token_uri' => 'https://oauth2.googleapis.com/token',
+        'redirect_uris' => ['http://localhost:8088/callback'],
+    ],
+]));
+
+$redirectPrevio = $_ENV['OAUTH_REDIRECT_URI'] ?? null;
+$_ENV['OAUTH_REDIRECT_URI'] = 'http://localhost:8088/callback';
+
+$url = (new GoogleClientFactory($dirOAuth))->authUrl();
+parse_str((string)parse_url($url, PHP_URL_QUERY), $params);
+
+Prueba::igual(
+    implode(' ', GoogleClientFactory::SCOPES),
+    $params['scope'] ?? null,
+    'el scope es exactamente los scopes pedidos, sin valores pegados'
+);
+Prueba::igual('http://localhost:8088/callback', $params['redirect_uri'] ?? null, 'el redirect_uri es el configurado');
+Prueba::igual('code', $params['response_type'] ?? null, 'response_type=code');
+Prueba::igual('offline', $params['access_type'] ?? null, 'access_type=offline (refresh token)');
+Prueba::igual('consent', $params['prompt'] ?? null, 'prompt=consent');
+
+if ($redirectPrevio === null) {
+    unset($_ENV['OAUTH_REDIRECT_URI']);
+} else {
+    $_ENV['OAUTH_REDIRECT_URI'] = $redirectPrevio;
+}
+unlink($dirOAuth . '/oauth-client.json');
+rmdir($dirOAuth);
 
 Prueba::cerrar();
