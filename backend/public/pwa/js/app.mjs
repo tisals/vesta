@@ -11,6 +11,8 @@
    documento.
    ============================================================================ */
 
+import { colorDeNivel, etiquetaDeNivel, DIMENSIONES_GAUGE, NIVELES } from './baremos.mjs';
+
 const SIN_DATO = 'Sin dato';
 const SIN_CIUDAD = '(Sin ciudad)';
 
@@ -128,6 +130,83 @@ export function normalizarCobertura(payload) {
   };
 }
 
+/**
+ * Normaliza el payload de `/api/resultados`. Igual que con cobertura: lo que
+ * no vino queda en null, y un puntaje vacío es "Sin dato", nunca 0.
+ */
+export function normalizarResultados(payload) {
+  const esObjeto = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const p = esObjeto(payload) ? payload : {};
+  const numero = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const texto = (v) => (v === null || v === undefined ? '' : String(v));
+  const listaDe = (v) => (Array.isArray(v) ? v : []);
+
+  const normalizarGauge = (g) => {
+    if (!esObjeto(g)) return null;
+    const baremo = esObjeto(g.baremo) ? g.baremo : {};
+    return {
+      puntaje: numero(g.puntaje),
+      nivel: typeof g.nivel === 'string' && g.nivel !== '' ? g.nivel : null,
+      fueraDeRango: g.fueraDeRango === true,
+      baremo: {
+        limites: listaDe(baremo.limites).map(numero).filter((v) => v !== null),
+        etiquetas: listaDe(baremo.etiquetas).map(texto),
+        fuente: typeof baremo.fuente === 'string' ? baremo.fuente : null,
+        pendiente: baremo.pendiente === true,
+      },
+    };
+  };
+
+  const filas = listaDe(p.filas)
+    .filter(esObjeto)
+    .map((fila) => {
+      const gauges = {};
+      if (esObjeto(fila.gauges)) {
+        for (const [clave, g] of Object.entries(fila.gauges)) {
+          const normalizado = normalizarGauge(g);
+          if (normalizado) gauges[clave] = normalizado;
+        }
+      }
+      return {
+        grupo: texto(fila.grupo),
+        dimension: texto(fila.dimension),
+        participantesA: numero(fila.participantesA),
+        participantesB: numero(fila.participantesB),
+        aplicadas: numero(fila.aplicadas),
+        maestra: numero(fila.maestra),
+        cobertura: numero(fila.cobertura),
+        gauges,
+      };
+    });
+
+  return {
+    dimensiones: listaDe(p.dimensiones).map(texto).filter((d) => d !== ''),
+    filas,
+    notas: listaDe(p.notas).map(texto).filter((t) => t !== ''),
+  };
+}
+
+/** Filas de una dimensión de la tabulación. Sin dimensión, todas. */
+export function filasDeDimension(vm, dimension) {
+  const filas = vm && Array.isArray(vm.filas) ? vm.filas : [];
+  if (!dimension) return filas;
+  return filas.filter((f) => f.dimension === dimension);
+}
+
+/** La fila de un grupo dentro de una dimensión, o null si no está tabulada. */
+export function filaPorGrupo(filas, dimension, grupo) {
+  const lista = Array.isArray(filas) ? filas : [];
+  return lista.find((f) => f.dimension === dimension && f.grupo === grupo) || null;
+}
+
+/** Puntaje con coma decimal. Un null es "Sin dato", nunca 0. */
+export function formatearPuntaje(valor) {
+  if (valor === null || valor === undefined) return SIN_DATO;
+  const numero = typeof valor === 'number' ? valor : Number(valor);
+  if (!Number.isFinite(numero)) return SIN_DATO;
+  return numero.toFixed(1).replace('.', ',');
+}
+
 /** Clave de la copia local. Lleva usuario y evaluación, nunca uno solo. */
 export function claveCache(usuario, evaluacion) {
   return `brp_cache_${usuario}_${evaluacion}`;
@@ -168,6 +247,8 @@ function iniciar() {
     filtros: {},
     datos: null,
     cargando: false,
+    resultadosVm: null,
+    cargandoResultados: false,
   };
 
   const apiBase = () => resolverApiBase(
@@ -219,6 +300,9 @@ function iniciar() {
     }
     if (window.history && window.history.replaceState) {
       window.history.replaceState(null, '', `#${nombre}`);
+    }
+    if (nombre === 'resultados' && !estado.resultadosVm) {
+      cargarResultados();
     }
   }
 
@@ -492,12 +576,210 @@ function iniciar() {
     select.value = actual;
   }
 
+  // -------------------------------------------------------------- resultados --
+
+  function mostrarAvisoRes(texto, esError = false) {
+    const aviso = $('#aviso-resultados');
+    if (!aviso) return;
+    aviso.textContent = texto;
+    aviso.classList.toggle('error', esError);
+    aviso.hidden = false;
+  }
+
+  function ocultarAvisoRes() {
+    const aviso = $('#aviso-resultados');
+    if (aviso) aviso.hidden = true;
+  }
+
+  async function cargarResultados() {
+    if (!estado.evaluacion || estado.cargandoResultados) return;
+    estado.cargandoResultados = true;
+    try {
+      const datos = await pedir('resultados', { evaluacion: estado.evaluacion });
+      estado.resultadosVm = normalizarResultados(datos);
+      ocultarAvisoRes();
+      poblarDimensionesRes();
+      poblarGruposRes();
+      pintarResultados();
+    } catch (error) {
+      mostrarAvisoRes(error.message, true);
+    } finally {
+      estado.cargandoResultados = false;
+    }
+  }
+
+  function poblarDimensionesRes() {
+    const select = $('#f-res-dimension');
+    const vm = estado.resultadosVm;
+    if (!select || !vm) return;
+    const actual = select.value;
+    select.textContent = '';
+    if (vm.dimensiones.length === 0) {
+      const opcion = document.createElement('option');
+      opcion.value = '';
+      opcion.textContent = 'Sin tabulación';
+      select.append(opcion);
+      return;
+    }
+    for (const dimension of vm.dimensiones) {
+      const opcion = document.createElement('option');
+      opcion.value = dimension;
+      opcion.textContent = dimension;
+      select.append(opcion);
+    }
+    select.value = vm.dimensiones.includes(actual)
+      ? actual
+      : (vm.dimensiones.includes('Entidad') ? 'Entidad' : vm.dimensiones[0]);
+  }
+
+  function poblarGruposRes() {
+    const selectDim = $('#f-res-dimension');
+    const select = $('#f-res-grupo');
+    const vm = estado.resultadosVm;
+    if (!select || !selectDim || !vm) return;
+    const actual = select.value;
+    const filas = filasDeDimension(vm, selectDim.value);
+    select.textContent = '';
+    if (filas.length === 0) {
+      const opcion = document.createElement('option');
+      opcion.value = '';
+      opcion.textContent = 'Sin grupos';
+      select.append(opcion);
+      return;
+    }
+    for (const fila of filas) {
+      const opcion = document.createElement('option');
+      opcion.value = fila.grupo;
+      opcion.textContent = fila.grupo || '—';
+      select.append(opcion);
+    }
+    const grupos = filas.map((f) => f.grupo);
+    select.value = grupos.includes(actual)
+      ? actual
+      : (grupos.includes('General') ? 'General' : grupos[0]);
+  }
+
+  function gradienteBaremo(baremo) {
+    const limites = (baremo && baremo.limites) || [];
+    if (limites.length === 0) return '';
+    const maximo = limites[limites.length - 1] || 100;
+    const partes = [];
+    let desde = 0;
+    limites.forEach((limite, i) => {
+      const hasta = Math.min(100, Math.max(0, (limite / maximo) * 100));
+      const color = NIVELES[i] ? NIVELES[i].color : '#9aa5b1';
+      partes.push(`${color} ${desde.toFixed(2)}%`, `${color} ${hasta.toFixed(2)}%`);
+      desde = hasta;
+    });
+    return `linear-gradient(90deg, ${partes.join(', ')})`;
+  }
+
+  function tarjetaGauge(dim, g) {
+    const tarjeta = document.createElement('div');
+    tarjeta.className = 'gauge-card';
+    const fuera = !!(g && g.fueraDeRango);
+    if (fuera) tarjeta.classList.add('fuera');
+
+    const titulo = document.createElement('p');
+    titulo.className = 'gauge-titulo';
+    titulo.textContent = dim.columna;
+
+    const puntajeEl = document.createElement('p');
+    puntajeEl.className = 'gauge-puntaje';
+    puntajeEl.textContent = formatearPuntaje(g ? g.puntaje : null);
+
+    const nivelEl = document.createElement('span');
+    nivelEl.className = 'gauge-nivel';
+    if (fuera) {
+      nivelEl.textContent = 'Fuera de rango';
+      nivelEl.classList.add('sin-dato');
+    } else if (g && g.nivel) {
+      nivelEl.textContent = etiquetaDeNivel(g.nivel);
+      nivelEl.style.backgroundColor = colorDeNivel(g.nivel);
+    } else {
+      nivelEl.textContent = 'Sin dato';
+      nivelEl.classList.add('sin-dato');
+    }
+
+    const barra = document.createElement('div');
+    barra.className = 'gauge-barra';
+    const baremo = g ? g.baremo : null;
+    const gradiente = gradienteBaremo(baremo);
+    if (gradiente) barra.style.background = gradiente;
+    if (g && typeof g.puntaje === 'number' && Number.isFinite(g.puntaje)) {
+      const limites = (baremo && baremo.limites) || [];
+      const maximo = limites[limites.length - 1] || 100;
+      const marca = document.createElement('span');
+      marca.className = 'gauge-marca';
+      marca.style.left = `${Math.min(100, Math.max(0, (g.puntaje / maximo) * 100))}%`;
+      barra.append(marca);
+    }
+
+    const leyenda = document.createElement('p');
+    leyenda.className = 'gauge-leyenda';
+    if (baremo && baremo.etiquetas && baremo.etiquetas.length > 0) {
+      leyenda.textContent = baremo.etiquetas
+        .map((etiqueta, i) => `≤ ${formatearPuntaje(baremo.limites[i] ?? null)} ${etiqueta}`)
+        .join(' · ');
+    }
+
+    tarjeta.append(titulo, puntajeEl, nivelEl, barra, leyenda);
+    return tarjeta;
+  }
+
+  function pintarResultados() {
+    const vm = estado.resultadosVm;
+    if (!vm) return;
+    const dimension = $('#f-res-dimension').value;
+    const grupo = $('#f-res-grupo').value;
+    const fila = filaPorGrupo(vm.filas, dimension, grupo)
+      || filasDeDimension(vm, dimension)[0]
+      || null;
+
+    const ponerKpi = (sel, texto) => {
+      const nodo = $(sel);
+      nodo.textContent = texto;
+      nodo.classList.toggle('sin-dato', texto === SIN_DATO);
+    };
+    ponerKpi('#kpi-res-muestra', fila ? formatearEntero(fila.maestra) : SIN_DATO);
+    ponerKpi('#kpi-res-evaluados', fila ? formatearEntero(fila.aplicadas) : SIN_DATO);
+    ponerKpi('#kpi-res-formaa', fila ? formatearEntero(fila.participantesA) : SIN_DATO);
+    ponerKpi('#kpi-res-formab', fila ? formatearEntero(fila.participantesB) : SIN_DATO);
+    ponerKpi('#kpi-res-cobertura', fila ? formatearPorcentaje(fila.cobertura) : SIN_DATO);
+    $('#kpi-res-cobertura-detalle').textContent = (fila && fila.maestra !== null)
+      ? `${formatearEntero(fila.aplicadas)} aplicadas sobre ${formatearEntero(fila.maestra)} de maestra`
+      : 'Necesita maestra calculable para el grupo';
+
+    const contenedor = $('#gauges-res');
+    contenedor.textContent = '';
+    if (!fila) {
+      const vacio = document.createElement('div');
+      vacio.className = 'vacio';
+      vacio.textContent = 'Sin datos de tabulación todavía.';
+      contenedor.append(vacio);
+    } else {
+      for (const dim of DIMENSIONES_GAUGE) {
+        contenedor.append(tarjetaGauge(dim, fila.gauges[dim.key] || null));
+      }
+    }
+
+    const lista = $('#notas-res');
+    lista.textContent = '';
+    $('#bloque-notas-res').hidden = vm.notas.length === 0;
+    for (const nota of vm.notas) {
+      const li = document.createElement('li');
+      li.textContent = nota;
+      lista.append(li);
+    }
+  }
+
   // ---------------------------------------------------------------- cableado --
 
   $('#btn-aplicar').addEventListener('click', () => {
     estado.evaluacion = $('#f-evaluacion').value || estado.evaluacion;
     estado.filtros = leerFiltros();
     cargarCobertura();
+    cargarResultados();
   });
 
   $('#btn-limpiar').addEventListener('click', () => {
@@ -514,6 +796,20 @@ function iniciar() {
     estado.evaluacion = $('#f-evaluacion').value;
     estado.filtros = leerFiltros();
     cargarCobertura();
+    cargarResultados();
+  });
+
+  $('#btn-res-aplicar').addEventListener('click', () => {
+    cargarResultados();
+  });
+
+  $('#f-res-dimension').addEventListener('change', () => {
+    poblarGruposRes();
+    pintarResultados();
+  });
+
+  $('#f-res-grupo').addEventListener('change', () => {
+    pintarResultados();
   });
 
   (async () => {
@@ -521,6 +817,7 @@ function iniciar() {
       await cargarEvaluaciones();
       estado.filtros = leerFiltros();
       await cargarCobertura();
+      await cargarResultados();
     } catch (error) {
       mostrarAviso(error.message, true);
     }

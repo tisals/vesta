@@ -395,6 +395,80 @@ td.num, th.num { text-align: right; }
   font-size: 0.85rem;
 }
 
+/* ------------------------------------------------------------------- gauges */
+
+.gauges-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.gauge-card {
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra);
+  padding: 14px 16px;
+}
+
+.gauge-card.fuera { border-color: var(--color-secundario); }
+
+.gauge-titulo {
+  margin: 0 0 4px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--color-principal-oscuro);
+}
+
+.gauge-puntaje {
+  margin: 0;
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--text-primary);
+}
+
+.gauge-nivel {
+  display: inline-block;
+  margin: 6px 0 10px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-blanco);
+}
+
+.gauge-nivel.sin-dato {
+  background: var(--color-fondos);
+  color: var(--text-muted);
+}
+
+.gauge-barra {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--color-fondos);
+  overflow: visible;
+}
+
+.gauge-marca {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--color-texto);
+  box-shadow: 0 0 0 2px var(--color-blanco);
+}
+
+.gauge-leyenda {
+  margin: 8px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 /* -------------------------------------------------------------------- notas */
 
 .notas {
@@ -453,15 +527,17 @@ td.num, th.num { text-align: right; }
 /* ---------------------------------------------------------------- responsive */
 
 @media (max-width: 1023px) {
-  .param-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tarjetas   { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .param-grid  { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tarjetas    { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gauges-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
   body { font-size: 14px; }
   .shell { padding: 0 14px; }
-  .param-grid { grid-template-columns: 1fr; }
-  .tarjetas   { grid-template-columns: 1fr; }
+  .param-grid  { grid-template-columns: 1fr; }
+  .tarjetas    { grid-template-columns: 1fr; }
+  .gauges-grid { grid-template-columns: 1fr; }
   .tarjeta .valor { font-size: 1.75rem; }
   .header-meta { margin-left: 0; }
 }
