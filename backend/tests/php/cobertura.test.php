@@ -427,4 +427,17 @@ $conFecha = new CoverageService(new ConexionEnMemoria([
 $conFechaPayload = $conFecha->calcular(EVALUACION, []);
 Prueba::igual('2026-10-15', $conFechaPayload['fuentes']['resultados']['actualizadoEn'], 'toma la fecha de tabulación más reciente');
 
+// La tabulación no lleva evaluacion_id: si trae más aplicadas que activos
+// tiene la evaluación pedida, es de otra evaluación y no se muestra.
+Prueba::grupo('tabulación de otra evaluación: aplicadas no se muestran');
+
+$ajena = (new CoverageService(fixtureAvVillas([
+    ['General', '3000', '1000', '', '', 'Entidad', ''],
+])))->calcular(EVALUACION, []);
+Prueba::nulo($ajena['meta']['aplicadas'], '4000 aplicadas sobre 3169 activos: aplicadas null');
+Prueba::afirmar(
+    str_contains(implode(' ', $ajena['notas'] ?? []), 'corresponde a otra evaluación'),
+    'y la nota lo explica'
+);
+
 Prueba::cerrar();

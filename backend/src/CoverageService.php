@@ -185,6 +185,14 @@ final class CoverageService
 
         $aplicadas = $resultados['porDimension']['Entidad']['participantes'] ?? null;
 
+        // La tabulación no trae evaluacion_id: si trae más aplicadas que los
+        // activos de la evaluación pedida, es de otra evaluación y no se muestra.
+        if ($aplicadas !== null && $aplicadas > $activosDelPadron) {
+            $notas[] = 'La tabulación vigente trae ' . $aplicadas . ' aplicadas pero los activos de esta '
+                . 'evaluación son ' . $activosDelPadron . ': corresponde a otra evaluación; las aplicadas no se muestran.';
+            $aplicadas = null;
+        }
+
         return [
             'evaluacion' => $evaluacion,
             'padron' => ['filas' => $padron, 'activos' => $activosDelPadron],

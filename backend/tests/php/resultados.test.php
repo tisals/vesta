@@ -170,4 +170,20 @@ Prueba::afirmar(
     'y la nota lo dice, en vez de romper'
 );
 
+Prueba::grupo('tabulación de otra evaluación no produce cobertura imposible');
+
+$ajena = $servicio->consultar('EV-B');
+$generalAjena = null;
+foreach ($ajena['filas'] as $fila) {
+    if (($fila['grupo'] ?? '') === 'General') {
+        $generalAjena = $fila;
+    }
+}
+Prueba::igual(1, $generalAjena['maestra'] ?? null, 'la maestra de EV-B es su único activo');
+Prueba::nulo(valor($generalAjena ?? [], 'cobertura'), '3 aplicadas sobre 1 de maestra no dan un porcentaje: cobertura null');
+Prueba::afirmar(
+    str_contains(implode(' ', $ajena['notas'] ?? []), 'corresponde a otra evaluación'),
+    'y la nota dice que la tabulación es de otra evaluación'
+);
+
 Prueba::cerrar();

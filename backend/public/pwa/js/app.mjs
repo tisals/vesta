@@ -207,6 +207,23 @@ export function formatearPuntaje(valor) {
   return numero.toFixed(1).replace('.', ',');
 }
 
+/**
+ * Evaluación que abre la app: la de mayor maestra. La primera de la lista con
+ * gente era una evaluación chica (41 activos) y la tabulación vigente —que no
+ * trae evaluacion_id— se cruzaba contra ella: 2823 aplicadas / 41 = 6885,4 %.
+ */
+export function evaluacionPorDefecto(evaluaciones) {
+  const lista = Array.isArray(evaluaciones) ? evaluaciones : [];
+  if (lista.length === 0) return null;
+  let mejor = lista[0];
+  for (const evaluacion of lista) {
+    const activos = typeof evaluacion?.activos === 'number' ? evaluacion.activos : 0;
+    const mejorActivos = typeof mejor?.activos === 'number' ? mejor.activos : 0;
+    if (activos > mejorActivos) mejor = evaluacion;
+  }
+  return mejor;
+}
+
 /** Clave de la copia local. Lleva usuario y evaluación, nunca uno solo. */
 export function claveCache(usuario, evaluacion) {
   return `brp_cache_${usuario}_${evaluacion}`;
@@ -339,9 +356,9 @@ function iniciar() {
       select.append(opcion);
     }
 
-    const conGente = estado.evaluaciones.find((e) => e.activos > 0) || estado.evaluaciones[0];
-    select.value = conGente.id;
-    estado.evaluacion = conGente.id;
+    const porDefecto = evaluacionPorDefecto(estado.evaluaciones) || estado.evaluaciones[0];
+    select.value = porDefecto.id;
+    estado.evaluacion = porDefecto.id;
     marcarInsignia('#insignia-fuente', datos.fuente ? `fuente: ${datos.fuente}` : '');
   }
 
@@ -746,9 +763,11 @@ function iniciar() {
     ponerKpi('#kpi-res-formaa', fila ? formatearEntero(fila.participantesA) : SIN_DATO);
     ponerKpi('#kpi-res-formab', fila ? formatearEntero(fila.participantesB) : SIN_DATO);
     ponerKpi('#kpi-res-cobertura', fila ? formatearPorcentaje(fila.cobertura) : SIN_DATO);
-    $('#kpi-res-cobertura-detalle').textContent = (fila && fila.maestra !== null)
+    $('#kpi-res-cobertura-detalle').textContent = (fila && fila.cobertura !== null && fila.cobertura !== undefined)
       ? `${formatearEntero(fila.aplicadas)} aplicadas sobre ${formatearEntero(fila.maestra)} de maestra`
-      : 'Necesita maestra calculable para el grupo';
+      : ((fila && fila.maestra !== null)
+        ? 'Ver notas: la cobertura no se calcula para esta evaluación'
+        : 'Necesita maestra calculable para el grupo');
 
     const contenedor = $('#gauges-res');
     contenedor.textContent = '';
