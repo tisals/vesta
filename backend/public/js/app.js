@@ -1,256 +1,276 @@
 /**
- * app.js -- the miniapp front.
+ * app.js — el frente del cruce (legacy, v1).
  *
- * TWO TABLES, like the Appsheet app it replaces:
- *   Programaciones  the master rows, with the images that support each one
- *   Imagenes        one row per photo, with the basic data and the FK
+ * El operador decide MIRANDO el papel: cada fila es una foto de lista de
+ * asistencia y el nombre del archivo abre esa foto. Los KPI y la tabla salen
+ * de api/cruce, que devuelve una fila por foto.
  *
- * The operator decides by LOOKING at the paper, so clicking a row opens the
- * photo next to its extracted data. And the first thing the screen has to say
- * is which photos need a human and why -- that is the `veredicto`, not a
- * column of percentages to interpret.
+ * El HTML y este archivo son de la misma generación: index.html define
+ * tabla/tbody, in-1..in-4, los KPI y los botones; acá no se busca ningún otro
+ * id. Un test lo verifica, porque el frente se rompió exactamente por eso.
  *
- * The data comes from the API, not from a global in a sibling file: this is a
- * miniapp, served by the PHP that also owns the Sheets credential.
+ * Las funciones puras se exportan por module.exports para probarlas en node;
+ * en el navegador el archivo se carga como script clásico y arranca solo.
  */
-
 (function () {
-  var D = null;
-  var edits = {};
-  var vista = 'imagenes';
-  var filtro = 'revisar';
-  var seleccionada = null;
+  'use strict';
 
-  function q(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
-  function set(id, v) { var e = document.getElementById(id); if (e) e.textContent = v; }
+  var ETIQUETA = { 'atada': 'Atada', 'sin-atar': 'Sin atar', 'por-decidir': 'Por decidir' };
+  var OPCION_ESTADO = { 'Atadas': 'atada', 'Sin atar': 'sin-atar', 'Por decidir': 'por-decidir' };
 
-  function aviso(texto, malo) {
-    var a = document.getElementById('aviso');
-    if (!a) return;
-    a.hidden = !texto;
-    a.textContent = texto || '';
-    a.style.borderColor = malo ? 'var(--status-danger)' : 'var(--status-warning)';
+  function texto(v) {
+    return v === null || v === undefined ? '' : String(v);
   }
 
-  function esc(s) {
-    return String(s === null || s === undefined ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  /** Escapa para HTML: sirve para texto y para atributos. */
+  function esc(v) {
+    return texto(v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
-  function imagenes() { return (D && D.registro) || []; }
-
-  function sesionDe(idProg) {
-    var rs = imagenes().filter(function (r) { return r.idProgramacion === idProg; });
-    return {
-      fotos: rs.length,
-      total: rs.reduce(function (a, r) { return a + (Number(r.total) || 0); }, 0),
-      revisar: rs.filter(function (r) { return r.veredicto === 'REVISAR'; }).length,
-      lugares: rs.map(function (r) { return r.lugar; }).filter(Boolean),
-    };
+  /**
+   * URL de la foto: solo rutas del propio origen. Un esquema (javascript:) o
+   * una ruta protocol-relative (//otro) no se ponen en un href.
+   */
+  function urlFoto(v) {
+    var s = texto(v).trim();
+    if (s === '' || s.indexOf('//') === 0 || /^[a-z][a-z0-9+.-]*:/i.test(s)) {
+      return '';
+    }
+    return s;
   }
 
-  /** Programaciones: the master, with what the photos say about each. */
-  function tablaProgramaciones() {
-    var porId = new Map();
-    imagenes().forEach(function (r) {
-      if (!r.idProgramacion) return;
-      if (!porId.has(r.idProgramacion)) porId.set(r.idProgramacion, []);
-      porId.get(r.idProgramacion).push(r);
-    });
-
-    var texto = q('p-buscar').toLowerCase();
-    var soloRevisar = document.getElementById('p-revisar').checked;
-
-    var html = '';
-    var n = 0;
-    porId.forEach(function (rs, idProg) {
-      var primero = rs[0];
-      var p = primero.estadoProgramacion || '';
-      var rev = rs.filter(function (r) { return r.veredicto === 'REVISAR'; }).length;
-      if (soloRevisar && rev === 0) return;
-      var heno = (idProg + ' ' + primero.lugarProgramacion + ' ' + primero.psicologo).toLowerCase();
-      if (texto && heno.indexOf(texto) === -1) return;
-      n++;
-      var total = rs.reduce(function (a, r) { return a + (Number(r.total) || 0); }, 0);
-      html += '<tr data-prog="' + esc(idProg) + '" class="fila-prog" style="cursor:pointer">'
-        + '<td class="mono">' + esc(idProg) + '</td>'
-        + '<td>' + esc(primero.fecha) + '</td>'
-        + '<td class="num">' + esc(primero.hora) + '</td>'
-        + '<td>' + esc(primero.lugarProgramacion) + '</td>'
-        + '<td>' + esc(primero.psicologo) + '</td>'
-        + '<td class="num">' + p + '</td>'
-        + '<td class="num">' + rs.length + '</td>'
-        + '<td class="num">' + total + '</td>'
-        + '<td class="num">' + (rev ? '<span class="badge badge--decidir">' + rev + ' a revisar</span>' : '0') + '</td>'
-        + '</tr>';
-    });
-
-    var tb = document.getElementById('tbody-programaciones');
-    if (tb) tb.innerHTML = html || '<tr><td colspan="9">Sin programaciones.</td></tr>';
-    set('p-resumen', n + ' programaciones · ' + imagenes().length + ' fotos');
+  /**
+   * Estado del cruce de una fila, según la acción que decidió el pipeline:
+   * ASIGNADO / SIN ATAR / DECIDIR. Una acción que no se conoce se resuelve por
+   * el dato duro: si tiene o no programación.
+   */
+  function clasificar(fila) {
+    var accion = texto(fila && fila.accion).trim().toUpperCase();
+    if (accion === 'ASIGNADO') return 'atada';
+    if (accion === 'SIN ATAR') return 'sin-atar';
+    if (accion === 'DECIDIR') return 'por-decidir';
+    return texto(fila && fila.idProgramacion).trim() !== '' ? 'atada' : 'sin-atar';
   }
 
-  /** Imagenes: one row per photo, with the FK and the verdict. */
-  function tablaImagenes() {
-    var texto = q('i-buscar').toLowerCase();
-    var html = '';
-    var n = 0;
-    var sumas = { revisar: 0, ok: 0 };
+  /** Los cuatro filtros se combinan con Y. */
+  function filtrar(registro, filtros) {
+    var f = filtros || {};
+    var busqueda = texto(f.texto).trim().toLowerCase();
+    var id = texto(f.idProgramacion).trim();
+    var sede = texto(f.sede).trim().toLowerCase();
+    var estado = OPCION_ESTADO[f.estado] || null;
 
-    imagenes().forEach(function (r) {
-      if (r.veredicto === 'REVISAR') sumas.revisar++; else sumas.ok++;
-      if (filtro === 'revisar' && r.veredicto !== 'REVISAR') return;
-      if (filtro === 'ok' && r.veredicto !== 'OK') return;
-      var heno = (r.archivo + ' ' + (r.idProgramacion || '') + ' ' + (r.lugar || '') + ' ' +
-        (r.instructor || '')).toLowerCase();
-      if (texto && heno.indexOf(texto) === -1) return;
-      n++;
-      var val = edits[r.archivo] !== undefined ? edits[r.archivo] : (r.total === null ? '' : r.total);
-      var cls = r.veredicto === 'OK' ? 'badge--asignado' : 'badge--decidir';
-      html += '<tr data-archivo="' + esc(r.archivo) + '" class="fila-img" style="cursor:pointer">'
-        + '<td><img class="thumb" src="' + esc(r.fotoUrl) + '" alt="" loading="lazy"></td>'
-        + '<td class="mono">' + esc(r.archivo) + '</td>'
-        + '<td class="mono">' + esc(r.idProgramacion || '—') + '</td>'
-        + '<td><span class="badge ' + cls + '">' + esc(r.veredicto) + '</span></td>'
-        + '<td>' + esc(r.fecha) + '</td>'
-        + '<td class="num">' + esc(r.hora) + '</td>'
-        + '<td>' + esc(r.lugar) + '</td>'
-        + '<td>' + esc(r.instructor) + '</td>'
-        + '<td class="num"><input type="number" min="0" data-edit="' + esc(r.archivo) + '" value="'
-          + esc(val) + '"' + (r.confianza === 'si' ? '' : ' class="dudoso"') + '></td>'
-        + '<td class="hint">' + esc(r.porque || '') + '</td>'
-        + '</tr>';
-    });
-
-    var tb = document.getElementById('tbody-imagenes');
-    if (tb) tb.innerHTML = html || '<tr><td colspan="10">Sin fotos.</td></tr>';
-    set('i-resumen', n + ' fotos · ' + sumas.revisar + ' a revisar · ' + sumas.ok + ' ok');
-  }
-
-  /** The photo, big, next to what was read from it. */
-  function abrir(archivo) {
-    var r = imagenes().filter(function (x) { return x.archivo === archivo; })[0];
-    if (!r) return;
-    var d = document.getElementById('detalle');
-    d.hidden = false;
-    d.innerHTML =
-      '<div class="detalle-cabecera">'
-      + '<strong class="mono">' + esc(r.archivo) + '</strong>'
-      + '<span class="badge ' + (r.veredicto === 'OK' ? 'badge--asignado' : 'badge--decidir') + '">'
-      + esc(r.veredicto) + '</span>'
-      + '<button id="detalle-cerrar" class="cerrar" aria-label="Cerrar">&times;</button></div>'
-      + '<div class="detalle-cuerpo">'
-      + '<img class="detalle-foto" src="' + esc(r.fotoUrl) + '" alt="foto de la lista de asistencia">'
-      + '<dl class="detalle-datos">'
-      + '<dt>idProgramacion</dt><dd class="mono">' + esc(r.idProgramacion || '—') + '</dd>'
-      + '<dt>Fecha</dt><dd>' + esc(r.fecha || '—') + '</dd>'
-      + '<dt>Hora</dt><dd>' + esc(r.hora || '—') + '</dd>'
-      + '<dt>Lugar en la foto</dt><dd>' + esc(r.lugar || '—') + '</dd>'
-      + '<dt>Instructor</dt><dd>' + esc(r.instructor || '—') + '</dd>'
-      + '<dt>Psicólogo de la sesión</dt><dd>' + esc(r.psicologo || '—') + '</dd>'
-      + '<dt>Sede de la sesión</dt><dd>' + esc(r.lugarProgramacion || '—') + '</dd>'
-      + '<dt>Total leído</dt><dd>' + esc(r.total === null ? '—' : r.total) + '</dd>'
-      + '<dt>Por qué hay que revisarla</dt><dd>' + esc(r.porque || r.motivo || '—') + '</dd>'
-      + '</dl></div>';
-    document.getElementById('detalle-cerrar').addEventListener('click', function () {
-      d.hidden = true;
+    return (registro || []).filter(function (fila) {
+      if (id !== '' && texto(fila.idProgramacion).trim() !== id) return false;
+      if (sede !== '' && texto(fila.lugarProgramacion).toLowerCase().indexOf(sede) === -1) return false;
+      if (estado !== null && clasificar(fila) !== estado) return false;
+      if (busqueda !== '') {
+        var heno = [fila.archivo, fila.idProgramacion, fila.lugar].map(texto).join(' ').toLowerCase();
+        if (heno.indexOf(busqueda) === -1) return false;
+      }
+      return true;
     });
   }
 
-  function render() {
-    if (!D) return;
-    var r = D.resumen || {};
-    set('kpi-fotos', imagenes().length);
-    set('kpi-atadas', imagenes().filter(function (x) { return x.idProgramacion; }).length);
-    set('kpi-revisar', imagenes().filter(function (x) { return x.veredicto === 'REVISAR'; }).length);
-    set('kpi-asistentes', r.total_bruto || 0);
-
-    document.querySelectorAll('[data-vista]').forEach(function (b) {
-      b.classList.toggle('activo', b.dataset.vista === vista);
+  function contar(registro) {
+    var c = { fotos: 0, atadas: 0, sinAtar: 0, porDecidir: 0, revisar: 0 };
+    (registro || []).forEach(function (fila) {
+      c.fotos++;
+      var clase = clasificar(fila);
+      if (clase === 'atada') c.atadas++;
+      else if (clase === 'sin-atar') c.sinAtar++;
+      else c.porDecidir++;
+      if (texto(fila.veredicto).trim().toUpperCase() === 'REVISAR') c.revisar++;
     });
-    document.getElementById('panel-imagenes').hidden = vista !== 'imagenes';
-    document.getElementById('panel-programaciones').hidden = vista !== 'programaciones';
-
-    if (vista === 'imagenes') tablaImagenes(); else tablaProgramaciones();
+    return c;
   }
 
-  function cargar() {
-    fetch('api/cruce')
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (d.error) { aviso('No se pudo cargar el cruce: ' + d.error, true); return; }
+  function fechaCorte(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(texto(v));
+    return m ? m[3] + '/' + m[2] + '/' + m[1] + ' ' + m[4] + ':' + m[5] + ' UTC' : texto(v);
+  }
+
+  /**
+   * Arranca el frente contra un documento y un cliente de API. Los dos entran
+   * por parámetro para poder probarlo sin navegador.
+   */
+  function iniciar(doc, pedir) {
+    var D = null;
+    var edits = {};
+
+    function el(id) { return doc.getElementById(id); }
+    function set(id, v) { var e = el(id); if (e) e.textContent = v; }
+
+    function aviso(mensaje, malo) {
+      var a = el('aviso');
+      if (!a) return;
+      a.hidden = !mensaje;
+      a.textContent = mensaje || '';
+      a.style.borderColor = malo ? 'var(--status-danger)' : 'var(--status-warning)';
+    }
+
+    function filtros() {
+      return {
+        texto: el('in-1').value,
+        idProgramacion: el('in-2').value,
+        sede: el('in-3').value,
+        estado: el('in-4').value,
+      };
+    }
+
+    function filaHtml(fila) {
+      var clase = clasificar(fila);
+      var revisar = texto(fila.veredicto).trim().toUpperCase() === 'REVISAR';
+      var motivo = texto(fila.porque) || texto(fila.motivo);
+      var href = urlFoto(fila.fotoUrl);
+      var archivo = esc(fila.archivo);
+      var editado = edits[fila.archivo] !== undefined;
+      var total = editado
+        ? edits[fila.archivo]
+        : (fila.total === null || fila.total === undefined ? '' : fila.total);
+
+      return '<tr>' +
+        '<td>' + (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + archivo + '</a>' : archivo) + '</td>' +
+        '<td>' + esc(fila.idProgramacion) + '</td>' +
+        '<td title="' + esc(motivo) + '">' + esc(ETIQUETA[clase]) + (revisar ? ' · REVISAR' : '') + '</td>' +
+        '<td>' + esc(fila.fecha) + '</td>' +
+        '<td class="num">' + esc(fila.hora) + '</td>' +
+        '<td>' + esc(fila.lugar) + '</td>' +
+        '<td>' + esc(fila.psicologo) + '</td>' +
+        '<td class="num"><input type="number" min="0" step="1" data-edit="' + esc(fila.archivo) + '" value="' + esc(total) + '"' + (editado ? ' class="editado"' : '') + '></td>' +
+        '<td class="num">' + esc(fila.confianza) + '</td>' +
+        '</tr>';
+    }
+
+    function pintar() {
+      if (!D) return;
+      var registro = D.registro || [];
+      var c = contar(registro);
+
+      set('kpi-fotos', c.fotos);
+      set('kpi-atadas', c.atadas);
+      set('kpi-sinar', c.sinAtar);
+      set('kpi-asistentes', (D.resumen && D.resumen.total_bruto) || 0);
+      set('tabla-resumen',
+        c.fotos + ' filas · ' + c.atadas + ' atadas · ' + c.sinAtar + ' sin atar · ' +
+        c.porDecidir + ' por decidir · ' + c.revisar + ' requieren revisión');
+
+      var visibles = filtrar(registro, filtros());
+      el('tbody').innerHTML = visibles.map(filaHtml).join('');
+      set('tabla-nota',
+        visibles.length === 0 ? 'Ninguna fila coincide con los filtros.'
+          : visibles.length < registro.length ? 'Mostrando ' + visibles.length + ' de ' + registro.length + '.'
+          : '');
+      set('footer-meta',
+        'Corte ' + fechaCorte(D.generado) + ' · evaluación ' + texto(D.evaluacion) + ' · ' + texto(D.origen));
+    }
+
+    function cargar() {
+      return pedir('api/cruce').then(function (d) {
+        if (d && d.error) {
+          aviso('No se pudo cargar el cruce: ' + d.error, true);
+          return;
+        }
         D = d;
-        render();
-      })
-      .catch(function (e) { aviso('No se pudo cargar el cruce: ' + e.message, true); });
-  }
-
-  document.addEventListener('input', function (e) {
-    var t = e.target;
-    if (t && t.dataset && t.dataset.edit) {
-      edits[t.dataset.edit] = Number(t.value);
-      t.classList.add('editado');
-      return;
+        edits = {};
+        aviso('');
+        pintar();
+      }).catch(function (e) {
+        aviso('No se pudo cargar el cruce: ' + e.message, true);
+      });
     }
-    render();
-  });
 
-  document.addEventListener('click', function (e) {
-    var f = e.target.closest('.fila-img');
-    if (f && e.target.tagName !== 'INPUT') { abrir(f.dataset.archivo); return; }
-    var p = e.target.closest('.fila-prog');
-    if (p) {
-      vista = 'imagenes';
-      filtro = 'todas';
-      document.getElementById('i-buscar').value = '';
-      var sel = document.getElementById('filtro-velo');
-      if (sel) sel.value = 'todas';
-      render();
-      var rs = imagenes().filter(function (x) { return x.idProgramacion === p.dataset.prog; });
-      if (rs.length) { abrir(rs[0].archivo); }
-      return;
-    }
-  });
+    el('in-1').addEventListener('input', pintar);
+    el('in-2').addEventListener('input', pintar);
+    el('in-3').addEventListener('input', pintar);
+    el('in-4').addEventListener('change', pintar);
 
-  document.getElementById('btn-guardar').addEventListener('click', function () {
-    var correcciones = [];
-    imagenes().forEach(function (p) {
-      if (edits[p.archivo] !== undefined && Number(edits[p.archivo]) !== Number(p.total || 0)) {
-        correcciones.push({
-          id: p.idProgramacion, archivo: p.archivo,
-          totalAnterior: p.total, totalCorregido: edits[p.archivo],
-        });
+    /* El total es lo único editable: es lo que el operador corrige a mano. */
+    el('tbody').addEventListener('input', function (e) {
+      var t = e.target;
+      if (t && t.dataset && t.dataset.edit) {
+        edits[t.dataset.edit] = t.value;
+        t.classList.add('editado');
       }
     });
-    if (!correcciones.length) { aviso('No hay correcciones para guardar.'); return; }
-    fetch('api/correcciones', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ correcciones: correcciones, registro: imagenes() }),
-    })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (d.error) { aviso('Error guardando: ' + d.error, true); return; }
-        aviso('Guardado: ' + d.correcciones + ' correccion(es) en la pestana Correcciones.');
+
+    el('btn-guardar').addEventListener('click', function () {
+      var registro = (D && D.registro) || [];
+      var correcciones = [];
+      registro.forEach(function (p) {
+        if (edits[p.archivo] !== undefined && Number(edits[p.archivo]) !== Number(p.total || 0)) {
+          correcciones.push({
+            id: p.idProgramacion,
+            archivo: p.archivo,
+            totalAnterior: p.total,
+            totalCorregido: edits[p.archivo],
+          });
+        }
+      });
+      if (!correcciones.length) {
+        aviso('No hay correcciones para guardar.');
+        return;
+      }
+      pedir('api/correcciones', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ correcciones: correcciones, registro: registro }),
       })
-      .catch(function (e) { aviso('Error guardando: ' + e.message, true); });
-  });
+        .then(function (d) {
+          if (d.error) { aviso('Error guardando: ' + d.error, true); return; }
+          aviso('Guardado: ' + d.correcciones + ' correccion(es) en la pestaña ' + d.tab + '.');
+        })
+        .catch(function (e) { aviso('Error guardando: ' + e.message, true); });
+    });
 
-  document.getElementById('btn-push').addEventListener('click', function () {
-    fetch('api/push', { method: 'POST' })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (d.error) { aviso('Error subiendo: ' + d.error, true); return; }
-        aviso('Cruce subido: ' + d.filas + ' filas en la pestana ' + d.tab + '.');
-      })
-      .catch(function (e) { aviso('Error subiendo: ' + e.message, true); });
-  });
+    el('btn-push').addEventListener('click', function () {
+      pedir('api/push', { method: 'POST' })
+        .then(function (d) {
+          if (d.error) { aviso('Error subiendo: ' + d.error, true); return; }
+          aviso('Cruce subido: ' + d.filas + ' filas en la pestaña ' + d.tab + '.');
+        })
+        .catch(function (e) { aviso('Error subiendo: ' + e.message, true); });
+    });
 
-  document.querySelectorAll('[data-vista]').forEach(function (b) {
-    b.addEventListener('click', function () { vista = b.dataset.vista; render(); });
-  });
-  var velo = document.getElementById('filtro-velo');
-  if (velo) velo.addEventListener('change', function () { filtro = velo.value; render(); });
+    cargar();
+  }
 
-  cargar();
+  function pedirConFetch(url, opciones) {
+    return fetch(url, opciones).then(function (r) {
+      return r.text().then(function (t) {
+        try {
+          return JSON.parse(t);
+        } catch (e) {
+          throw new Error('La API no devolvió JSON (HTTP ' + r.status + ').');
+        }
+      });
+    });
+  }
+
+  var api = {
+    esc: esc,
+    urlFoto: urlFoto,
+    clasificar: clasificar,
+    filtrar: filtrar,
+    contar: contar,
+    iniciar: iniciar,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+
+  if (typeof document !== 'undefined') {
+    var arrancar = function () { iniciar(document, pedirConFetch); };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', arrancar);
+    } else {
+      arrancar();
+    }
+  }
 })();
