@@ -235,4 +235,78 @@ if ($redirectPrevio === null) {
 unlink($dirOAuth . '/oauth-client.json');
 rmdir($dirOAuth);
 
+// --------------------------------------------------------------------------
+/*
+ * client() con un token ya guardado.
+ *
+ * El token que guarda storeTokenFromCode() trae created + expires_in, NO
+ * expires_at. El guard viejo leía $token['expires_at'] (clave que no existe),
+ * creía que estaba vencido y llamaba refreshToken() sin argumentos, que en
+ * google/apiclient v2 es refreshToken($refreshToken) y revienta con un
+ * TypeError. Lo correcto es isAccessTokenExpired() y
+ * fetchAccessTokenWithRefreshToken().
+ *
+ * Estas dos ramas se prueban sin red: la de refresco real se verifica contra
+ * el servidor, porque ahí sí hay un round-trip a Google.
+ */
+Prueba::grupo('client() con token guardado');
+
+$dirToken = sys_get_temp_dir() . '/asistencia-token-' . bin2hex(random_bytes(4));
+mkdir($dirToken, 0777, true);
+file_put_contents($dirToken . '/oauth-client.json', json_encode([
+    'web' => [
+        'client_id' => '000000000000-test.apps.googleusercontent.com',
+        'client_secret' => 'secreto-de-prueba',
+        'auth_uri' => 'https://accounts.google.com/o/oauth2/auth',
+        'token_uri' => 'https://oauth2.googleapis.com/token',
+        'redirect_uris' => ['http://localhost:8088/callback'],
+    ],
+]));
+$credencialPrevia = $_ENV['GOOGLE_APPLICATION_CREDENTIALS'] ?? null;
+$_ENV['GOOGLE_APPLICATION_CREDENTIALS'] = ''; /* que no gane una service account */
+
+/* Vigente: tiene que devolver el cliente tal cual, sin ir a Google. */
+file_put_contents($dirToken . '/tokens.json', json_encode([
+    'access_token' => 'token-de-prueba',
+    'refresh_token' => 'refresh-de-prueba',
+    'expires_in' => 3600,
+    'created' => time(),
+]));
+$cliente = null;
+$errorVigente = null;
+try {
+    $cliente = (new GoogleClientFactory($dirToken))->client();
+} catch (\Throwable $e) {
+    $errorVigente = get_class($e) . ': ' . $e->getMessage();
+}
+Prueba::igual(null, $errorVigente, 'con token vigente no se refresca ni se rompe');
+Prueba::igual('token-de-prueba', $cliente?->getAccessToken()['access_token'] ?? null, 'devuelve el mismo access token, sin ir a Google');
+Prueba::afirmar($cliente !== null && !$cliente->isAccessTokenExpired(), 'y el token sigue vigente');
+
+/* Vencido y sin refresh token: error explícito, no un TypeError de argumentos. */
+file_put_contents($dirToken . '/tokens.json', json_encode([
+    'access_token' => 'token-de-prueba',
+    'expires_in' => 3600,
+    'created' => time() - 7200,
+]));
+$error = null;
+try {
+    (new GoogleClientFactory($dirToken))->client();
+} catch (\TypeError $e) {
+    $error = 'TypeError: ' . $e->getMessage();
+} catch (\RuntimeException $e) {
+    $error = $e->getMessage();
+}
+Prueba::afirmar(!str_contains((string)$error, 'TypeError'), 'vencido sin refresh token no revienta con un error de argumentos');
+Prueba::contiene('/auth/login', (string)$error, 'y dice cómo volver a autorizar');
+
+if ($credencialPrevia === null) {
+    unset($_ENV['GOOGLE_APPLICATION_CREDENTIALS']);
+} else {
+    $_ENV['GOOGLE_APPLICATION_CREDENTIALS'] = $credencialPrevia;
+}
+unlink($dirToken . '/tokens.json');
+unlink($dirToken . '/oauth-client.json');
+rmdir($dirToken);
+
 Prueba::cerrar();

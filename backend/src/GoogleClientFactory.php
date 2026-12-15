@@ -134,18 +134,42 @@ class GoogleClientFactory
 
         $tokenPath = $this->tokenPath();
         if (file_exists($tokenPath)) {
-            $client->setAccessToken(json_decode((string)file_get_contents($tokenPath), true));
-            // refreshToken() returns null when the token is still valid
-            if ($client->getAccessToken() && $client->getAccessToken()['expires_at'] > time() + 60) {
+            $token = json_decode((string)file_get_contents($tokenPath), true);
+            if (!is_array($token) || empty($token['access_token'])) {
+                throw new \RuntimeException(
+                    'El token guardado está incompleto o corrupto. Volvé a autorizar: /auth/login'
+                );
+            }
+            $client->setAccessToken($token);
+
+            /*
+             * El token que devuelve Google trae created + expires_in, no
+             * expires_at. isAccessTokenExpired() sabe calcularlo; leer
+             * $token['expires_at'] a mano daba una clave indefinida, el guard
+             * creía que estaba vencido y llamaba refreshToken() sin argumentos
+             * (en apiclient v2 es refreshToken($refreshToken)).
+             */
+            if (!$client->isAccessTokenExpired()) {
                 return $client;
             }
-            if ($client->refreshToken()) {
-                file_put_contents($tokenPath, json_encode($client->getAccessToken()));
-                return $client;
+
+            $refresh = $client->getRefreshToken();
+            if ($refresh === null) {
+                throw new \RuntimeException(
+                    'El token venció y no hay refresh token. Volvé a autorizar: /auth/login'
+                );
             }
-            throw new \RuntimeException(
-                'El refresh token ya no sirve. Volvé a autorizar: /auth/login'
-            );
+
+            $nuevo = $client->fetchAccessTokenWithRefreshToken($refresh);
+            if (!is_array($nuevo) || empty($nuevo['access_token']) || !empty($nuevo['error'])) {
+                throw new \RuntimeException(
+                    'El refresh token ya no sirve. Volvé a autorizar: /auth/login'
+                );
+            }
+
+            /* La librería conserva el refresh_token en el token nuevo. */
+            file_put_contents($tokenPath, json_encode($client->getAccessToken()));
+            return $client;
         }
 
         throw new \RuntimeException('Todavia no hay autorizacion. Abrí /auth/login una vez.');
