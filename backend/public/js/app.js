@@ -1,4 +1,3 @@
-<?php
 /**
  * app.js -- the miniapp front.
  *
