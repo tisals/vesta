@@ -1,0 +1,76 @@
+/* Derivado de .plantilla.html -- no editar a mano. */
+body { margin: 0; }
+
+:root {
+  --color-principal:         #009188;
+  --color-principal-oscuro:  #004843;
+  --color-principal-claro:   #AFFFF9;
+  --color-secundario:        #B35524;
+  --color-secundario-oscuro: #7D3A19;
+  --color-secundario-claro:  #EBB89D;
+  --color-enfasis:           #0070C0;
+  --color-texto:             #333333;
+  --color-fondos:            #F5F5F5;
+  --color-blanco:            #FFFFFF;
+
+  --surface-page:        var(--color-fondos);
+  --surface-card:        var(--color-blanco);
+  --surface-border:      rgba(0, 145, 136, 0.18);
+  --surface-border-soft: rgba(0, 145, 136, 0.10);
+  --ink-on-brand:        var(--color-blanco);
+  --text-primary:        var(--color-texto);
+  --text-on-page:        var(--color-texto);
+  --text-secondary:      #4A5A59;
+  --text-muted:          #5A6B6A;
+  --color-texto-faint:   #8A9A99;
+
+  --color-enfasis-ring:  rgba(0, 112, 192, 0.30);
+  --color-enfasis-tint:  rgba(0, 112, 192, 0.10);
+
+  --status-success:    var(--color-principal);
+  --status-warning:    var(--color-secundario);
+  --status-danger:     var(--color-secundario-oscuro);
+  --status-success-bg: rgba(0, 145, 136, 0.12);
+  --status-warning-bg: rgba(179, 85, 36, 0.12);
+  --status-danger-bg:  rgba(125, 58, 25, 0.12);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size-mono: 0.82rem;
+  --font-weight-medium:   500;
+  --font-weight-semibold: 600;
+  --font-weight-bold:     700;
+  --letter-spacing-button: 0.01em;
+
+  --shadow-raised:  0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-overlay: 0 10px 15px -3px rgba(0, 0, 0, 0.10), 0 4px 6px -4px rgba(0, 0, 0, 0.10);
+  --motion-control-duration: 150ms;
+  --motion-control-easing: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --radius-sm:   0.375rem;
+  --radius-md:   0.5rem;
+  --radius-lg:   0.75rem;
+  --radius-full: 9999px;
+
+  --focus-ring:  rgba(0, 112, 192, 0.30);
+
+  /* Ritmo vertical: un solo valor, usado en todos lados */
+  --gap: 1rem;
+  --gap-lg: 1.5rem;
+}
+
+.theme-dark, [data-theme="dark"] {
+  --surface-page:        #020617;
+  --surface-card:        rgba(0, 72, 67, 0.5);
+  --surface-border:      rgba(175, 255, 249, 0.22);
+  --surface-border-soft: rgba(175, 255, 249, 0.12);
+  --text-primary:        var(--color-blanco);
+  --text-on-page:        var(--color-blanco);
+  --text-secondary:      #C7DEDC;
+  --text-muted:          #9FB8B6;
+  --color-texto-faint:   #6E8B89;
+  --status-success-bg:   rgba(0, 145, 136, 0.22);
+  --status-warning-bg:   rgba(179, 85, 36, 0.22);
+  --status-danger-bg:    rgba(125, 58, 25, 0.28);
+  --color-enfasis-tint:  rgba(0, 112, 192, 0.22);
+}

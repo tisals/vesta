@@ -1,0 +1,24 @@
+# --- Fotos originales: datos personales --------------------------------------
+# Estas 71 fotos contienen nombre, cedula y FIRMA manuscrita de empleados
+# reales, fotografiadas a traves de funda plastica. No van al repositorio.
+#
+# Nota: un .gitignore SOLO aplica a su propio directorio y hacia abajo. Un
+# patron "../*.jpeg" no hace nada, hay que poner las reglas aqui, en la raiz
+# de donde estan los archivos.
+*.jpeg
+*.jpg
+*.png
+*.heic
+*.webp
+
+# --- Credenciales OAuth de Google -------------------------------------------
+# Google deja el client_secret_*.apps.googleusercontent.com.json junto al proyecto.
+# Contiene un client_secret real: quien lo tenga puede hacerse pasar por nuestra
+# app ante Google. A un repo, no.
+client_secret*.json
+client_secret*.json.*
+*oauth*.json
+credentials*.json
+
+# El .gitignore de bench/ cubre .env, secrets/, out-*/, prepped/, hires/ y
+# golden/. Este solo cubre las fotos crudas y las credenciales de esta carpeta.

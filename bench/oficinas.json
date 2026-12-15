@@ -1,0 +1,12 @@
+{
+  "_nota": "Nombres canonicos de oficina. El informe se consolida por oficina, asi que 'CC ALTAVISTA' y 'CC Altavista' en la misma tabla parten una sola oficina en dos dentro de un pivote. La clave es como se escribe en la foto (normalizada: sin tildes, sin tildes, minusculas); el valor es como debe quedar en el informe. Una oficina que no este aca se bloquea, porque una oficina desconocida es lo que uno descubre DESPUES de mandar el informe.",
+  "_ejemplo": "La foto escribe 'OFICINA PLAZA IMPERIAL' en mayusculas manuscritas; el informe lo quiere 'Oficina Plaza Imperial'.",
+
+  "cc altavista": "CC Altavista",
+  "oficina plaza imperial": "Oficina Plaza Imperial",
+  "plaza imperial": "Oficina Plaza Imperial",
+  "arenal": "Arenal",
+  "arenal centro": "Arenal Centro",
+  "tulua regional bk": "Tuluá Regional BK",
+  "tul regional bk": "Tuluá Regional BK"
+}

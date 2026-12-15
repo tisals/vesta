@@ -1,0 +1,360 @@
+{
+  "generado": "2026-10-23T17:19:17.913Z",
+  "imagenes": [
+    {
+      "id": "img-01",
+      "file": "WhatsApp-Image-2026-09-22-at-09-05-39.jpg",
+      "stamp": "09-05-39"
+    },
+    {
+      "id": "img-02",
+      "file": "WhatsApp-Image-2026-09-22-at-14-41-28.jpg",
+      "stamp": "14-41-28"
+    },
+    {
+      "id": "img-03",
+      "file": "WhatsApp-Image-2026-09-22-at-18-25-14.jpg",
+      "stamp": "18-25-14"
+    },
+    {
+      "id": "img-04",
+      "file": "WhatsApp-Image-2026-09-29-at-11-18-27.jpg",
+      "stamp": "11-18-27"
+    },
+    {
+      "id": "img-05",
+      "file": "WhatsApp-Image-2026-09-29-at-11-21-30.jpg",
+      "stamp": "11-21-30"
+    },
+    {
+      "id": "img-06",
+      "file": "WhatsApp-Image-2026-09-29-at-11-22-15.jpg",
+      "stamp": "11-22-15"
+    },
+    {
+      "id": "img-07",
+      "file": "WhatsApp-Image-2026-09-29-at-11-22-53.jpg",
+      "stamp": "11-22-53"
+    },
+    {
+      "id": "img-08",
+      "file": "WhatsApp-Image-2026-09-29-at-11-24-13.jpg",
+      "stamp": "11-24-13"
+    },
+    {
+      "id": "img-09",
+      "file": "WhatsApp-Image-2026-09-29-at-11-25-28.jpg",
+      "stamp": "11-25-28"
+    },
+    {
+      "id": "img-10",
+      "file": "WhatsApp-Image-2026-09-29-at-11-26-38.jpg",
+      "stamp": "11-26-38"
+    },
+    {
+      "id": "img-11",
+      "file": "WhatsApp-Image-2026-09-29-at-11-28-20.jpg",
+      "stamp": "11-28-20"
+    },
+    {
+      "id": "img-12",
+      "file": "WhatsApp-Image-2026-09-29-at-11-29-54.jpg",
+      "stamp": "11-29-54"
+    },
+    {
+      "id": "img-13",
+      "file": "WhatsApp-Image-2026-09-29-at-11-31-11.jpg",
+      "stamp": "11-31-11"
+    },
+    {
+      "id": "img-14",
+      "file": "WhatsApp-Image-2026-09-29-at-11-32-57.jpg",
+      "stamp": "11-32-57"
+    },
+    {
+      "id": "img-15",
+      "file": "WhatsApp-Image-2026-09-29-at-11-34-43.jpg",
+      "stamp": "11-34-43"
+    },
+    {
+      "id": "img-16",
+      "file": "WhatsApp-Image-2026-09-29-at-11-35-47.jpg",
+      "stamp": "11-35-47"
+    },
+    {
+      "id": "img-17",
+      "file": "WhatsApp-Image-2026-09-29-at-11-41-04.jpg",
+      "stamp": "11-41-04"
+    },
+    {
+      "id": "img-18",
+      "file": "WhatsApp-Image-2026-09-29-at-11-46-38.jpg",
+      "stamp": "11-46-38"
+    },
+    {
+      "id": "img-19",
+      "file": "WhatsApp-Image-2026-09-29-at-11-47-25.jpg",
+      "stamp": "11-47-25"
+    },
+    {
+      "id": "img-20",
+      "file": "WhatsApp-Image-2026-09-29-at-11-48-39.jpg",
+      "stamp": "11-48-39"
+    },
+    {
+      "id": "img-21",
+      "file": "WhatsApp-Image-2026-09-29-at-11-50-29.jpg",
+      "stamp": "11-50-29"
+    },
+    {
+      "id": "img-22",
+      "file": "WhatsApp-Image-2026-09-29-at-12-13-01.jpg",
+      "stamp": "12-13-01"
+    },
+    {
+      "id": "img-23",
+      "file": "WhatsApp-Image-2026-09-29-at-12-15-35.jpg",
+      "stamp": "12-15-35"
+    },
+    {
+      "id": "img-24",
+      "file": "WhatsApp-Image-2026-10-06-at-10-53-07--1-.jpg",
+      "stamp": "10-53-07--1-"
+    },
+    {
+      "id": "img-25",
+      "file": "WhatsApp-Image-2026-10-06-at-10-53-07--2-.jpg",
+      "stamp": "10-53-07--2-"
+    },
+    {
+      "id": "img-26",
+      "file": "WhatsApp-Image-2026-10-06-at-10-53-07.jpg",
+      "stamp": "10-53-07"
+    },
+    {
+      "id": "img-27",
+      "file": "WhatsApp-Image-2026-10-06-at-10-53-08.jpg",
+      "stamp": "10-53-08"
+    },
+    {
+      "id": "img-28",
+      "file": "WhatsApp-Image-2026-10-06-at-11-01-22--1-.jpg",
+      "stamp": "11-01-22--1-"
+    },
+    {
+      "id": "img-29",
+      "file": "WhatsApp-Image-2026-10-06-at-11-01-22.jpg",
+      "stamp": "11-01-22"
+    },
+    {
+      "id": "img-30",
+      "file": "WhatsApp-Image-2026-10-06-at-11-01-23--1-.jpg",
+      "stamp": "11-01-23--1-"
+    },
+    {
+      "id": "img-31",
+      "file": "WhatsApp-Image-2026-10-06-at-11-01-23.jpg",
+      "stamp": "11-01-23"
+    },
+    {
+      "id": "img-32",
+      "file": "WhatsApp-Image-2026-10-06-at-11-11-47--1-.jpg",
+      "stamp": "11-11-47--1-"
+    },
+    {
+      "id": "img-33",
+      "file": "WhatsApp-Image-2026-10-06-at-11-11-47--2-.jpg",
+      "stamp": "11-11-47--2-"
+    },
+    {
+      "id": "img-34",
+      "file": "WhatsApp-Image-2026-10-06-at-11-11-47--3-.jpg",
+      "stamp": "11-11-47--3-"
+    },
+    {
+      "id": "img-35",
+      "file": "WhatsApp-Image-2026-10-06-at-11-11-47--4-.jpg",
+      "stamp": "11-11-47--4-"
+    },
+    {
+      "id": "img-36",
+      "file": "WhatsApp-Image-2026-10-06-at-11-11-47.jpg",
+      "stamp": "11-11-47"
+    },
+    {
+      "id": "img-37",
+      "file": "WhatsApp-Image-2026-10-06-at-11-21-37--1-.jpg",
+      "stamp": "11-21-37--1-"
+    },
+    {
+      "id": "img-38",
+      "file": "WhatsApp-Image-2026-10-06-at-11-21-37.jpg",
+      "stamp": "11-21-37"
+    },
+    {
+      "id": "img-39",
+      "file": "WhatsApp-Image-2026-10-06-at-11-21-38--1-.jpg",
+      "stamp": "11-21-38--1-"
+    },
+    {
+      "id": "img-40",
+      "file": "WhatsApp-Image-2026-10-06-at-11-21-38--2-.jpg",
+      "stamp": "11-21-38--2-"
+    },
+    {
+      "id": "img-41",
+      "file": "WhatsApp-Image-2026-10-06-at-11-21-38.jpg",
+      "stamp": "11-21-38"
+    },
+    {
+      "id": "img-42",
+      "file": "WhatsApp-Image-2026-10-06-at-11-31-47--1-.jpg",
+      "stamp": "11-31-47--1-"
+    },
+    {
+      "id": "img-43",
+      "file": "WhatsApp-Image-2026-10-06-at-11-31-47--2-.jpg",
+      "stamp": "11-31-47--2-"
+    },
+    {
+      "id": "img-44",
+      "file": "WhatsApp-Image-2026-10-06-at-11-31-47.jpg",
+      "stamp": "11-31-47"
+    },
+    {
+      "id": "img-45",
+      "file": "WhatsApp-Image-2026-10-06-at-11-31-48.jpg",
+      "stamp": "11-31-48"
+    },
+    {
+      "id": "img-46",
+      "file": "WhatsApp-Image-2026-10-06-at-11-44-51--1-.jpg",
+      "stamp": "11-44-51--1-"
+    },
+    {
+      "id": "img-47",
+      "file": "WhatsApp-Image-2026-10-06-at-11-44-51--2-.jpg",
+      "stamp": "11-44-51--2-"
+    },
+    {
+      "id": "img-48",
+      "file": "WhatsApp-Image-2026-10-06-at-11-44-51.jpg",
+      "stamp": "11-44-51"
+    },
+    {
+      "id": "img-49",
+      "file": "WhatsApp-Image-2026-10-06-at-11-50-25.jpg",
+      "stamp": "11-50-25"
+    },
+    {
+      "id": "img-50",
+      "file": "WhatsApp-Image-2026-10-09-at-14-23-17.jpg",
+      "stamp": "14-23-17"
+    },
+    {
+      "id": "img-51",
+      "file": "WhatsApp-Image-2026-10-09-at-14-24-00.jpg",
+      "stamp": "14-24-00"
+    },
+    {
+      "id": "img-52",
+      "file": "WhatsApp-Image-2026-10-09-at-14-24-28.jpg",
+      "stamp": "14-24-28"
+    },
+    {
+      "id": "img-53",
+      "file": "WhatsApp-Image-2026-10-09-at-14-25-36.jpg",
+      "stamp": "14-25-36"
+    },
+    {
+      "id": "img-54",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-52.jpg",
+      "stamp": "12-53-52"
+    },
+    {
+      "id": "img-55",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-53--1-.jpg",
+      "stamp": "12-53-53--1-"
+    },
+    {
+      "id": "img-56",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-53.jpg",
+      "stamp": "12-53-53"
+    },
+    {
+      "id": "img-57",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-54.jpg",
+      "stamp": "12-53-54"
+    },
+    {
+      "id": "img-58",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-56--1-.jpg",
+      "stamp": "12-53-56--1-"
+    },
+    {
+      "id": "img-59",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-56.jpg",
+      "stamp": "12-53-56"
+    },
+    {
+      "id": "img-60",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-59--1-.jpg",
+      "stamp": "12-53-59--1-"
+    },
+    {
+      "id": "img-61",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-59--2-.jpg",
+      "stamp": "12-53-59--2-"
+    },
+    {
+      "id": "img-62",
+      "file": "WhatsApp-Image-2026-10-16-at-12-53-59.jpg",
+      "stamp": "12-53-59"
+    },
+    {
+      "id": "img-63",
+      "file": "WhatsApp-Image-2026-10-16-at-12-54-00.jpg",
+      "stamp": "12-54-00"
+    },
+    {
+      "id": "img-64",
+      "file": "WhatsApp-Image-2026-10-16-at-12-54-02--1-.jpg",
+      "stamp": "12-54-02--1-"
+    },
+    {
+      "id": "img-65",
+      "file": "WhatsApp-Image-2026-10-16-at-12-54-02.jpg",
+      "stamp": "12-54-02"
+    },
+    {
+      "id": "img-66",
+      "file": "WhatsApp-Image-2026-10-16-at-12-54-03--1-.jpg",
+      "stamp": "12-54-03--1-"
+    },
+    {
+      "id": "img-67",
+      "file": "WhatsApp-Image-2026-10-16-at-12-54-03--2-.jpg",
+      "stamp": "12-54-03--2-"
+    },
+    {
+      "id": "img-68",
+      "file": "WhatsApp-Image-2026-10-16-at-12-54-03.jpg",
+      "stamp": "12-54-03"
+    },
+    {
+      "id": "img-69",
+      "file": "WhatsApp-Image-2026-10-20-at-16-27-41--1-.jpg",
+      "stamp": "16-27-41--1-"
+    },
+    {
+      "id": "img-70",
+      "file": "WhatsApp-Image-2026-10-20-at-16-27-41.jpg",
+      "stamp": "16-27-41"
+    },
+    {
+      "id": "img-71",
+      "file": "WhatsApp-Image-2026-10-20-at-16-27-42.jpg",
+      "stamp": "16-27-42"
+    }
+  ]
+}
