@@ -129,6 +129,21 @@ $router->get('/auth/callback', function () use ($factory): void {
     }
 });
 
+/*
+ * Alias: el redirect URI registrado en Google Cloud es '/callback', no
+ * '/auth/callback'. Google exige coincidencia exacta, así que esta ruta
+ * existe para que el flujo no dependa de editar la consola.
+ */
+$router->get('/callback', function () use ($factory): void {
+    try {
+        $factory->storeTokenFromCode($_GET['code'] ?? '');
+        header('Location: /');
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo 'Error completando la autorizacion: ' . htmlspecialchars($e->getMessage());
+    }
+});
+
 // --------------------------------------------------------------- las fotos ----
 // The operator decides by looking at the paper. The id is the pipeline's
 // (img-36), not a file name: images.manifest.json maps it.

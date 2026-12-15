@@ -45,7 +45,7 @@ final class SheetAdapter implements ConnectionLayer
         }
         $this->exigirId();
 
-        $meta = $this->servicio()->spreadsheets()->get($this->spreadsheetId);
+        $meta = $this->servicio()->spreadsheets->get($this->spreadsheetId);
         $titulos = [];
         foreach ($meta->getSheets() as $hoja) {
             $titulos[] = (string)$hoja->getProperties()->getTitle();
@@ -65,7 +65,7 @@ final class SheetAdapter implements ConnectionLayer
 
         /* El nombre va entre comillas simples; una comilla interna se duplica. */
         $rango = "'" . str_replace("'", "''", $tab) . "'";
-        $respuesta = $this->servicio()->spreadsheets()->values()->get(
+        $respuesta = $this->servicio()->spreadsheets_values->get(
             $this->spreadsheetId,
             $rango,
             ['valueRenderOption' => 'FORMATTED_VALUE']

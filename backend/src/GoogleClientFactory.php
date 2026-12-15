@@ -48,10 +48,35 @@ class GoogleClientFactory
         return $this->secretsDir . '/oauth-client.json';
     }
 
+    /**
+     * Ruta de la service account, resuelta desde la raíz del backend.
+     *
+     * GOOGLE_APPLICATION_CREDENTIALS llega como 'secrets/service-account.json'
+     * (relativo a la raíz). Antes se anteponía el directorio de secretos y se
+     * buscaba 'secrets/secrets/service-account.json', que nunca existe.
+     */
+    private function serviceAccountPath(): ?string
+    {
+        $p = Entorno::leer('GOOGLE_APPLICATION_CREDENTIALS');
+        if ($p === null || $p === '') {
+            return null;
+        }
+        $relativo = ltrim($p, '/\\');
+        foreach ([
+            dirname($this->secretsDir) . '/' . $relativo,
+            $this->secretsDir . '/' . $relativo,
+            $p,
+        ] as $candidato) {
+            if (file_exists($candidato)) {
+                return $candidato;
+            }
+        }
+        return null;
+    }
+
     public function isServiceAccount(): bool
     {
-        $p = $_ENV['GOOGLE_APPLICATION_CREDENTIALS'] ?? null;
-        return $p && file_exists($this->secretsDir . '/' . ltrim($p, '/\\'));
+        return $this->serviceAccountPath() !== null;
     }
 
     public function hasRefreshToken(): bool
@@ -63,20 +88,21 @@ class GoogleClientFactory
         return !empty($t['refresh_token']);
     }
 
-    /** Build a client, wired to whichever credential mode is available. */
-    public function client(): Client
+    /**
+     * Cliente OAuth configurado pero SIN token.
+     *
+     * Es el punto de partida del flujo de consentimiento: para generar la URL
+     * de autorización y para intercambiar el código no hace falta ninguna
+     * credencial todavía. Antes esto pasaba por client(), que exige el token,
+     * y /auth/login respondía "Todavía no hay autorización" en un círculo.
+     */
+    private function oauthClient(): Client
     {
         $client = new Client();
         $client->setApplicationName('Control de Asistencias BRP');
         $client->setScopes(self::SCOPES);
         $client->setAccessType('offline');
         $client->setPrompt('consent');
-
-        if ($this->isServiceAccount()) {
-            $path = $this->secretsDir . '/' . ltrim($_ENV['GOOGLE_APPLICATION_CREDENTIALS'], '/\\');
-            $client->setAuthConfig($path);
-            return $client;
-        }
 
         $cfgPath = $this->oauthConfigPath();
         if (!file_exists($cfgPath)) {
@@ -89,6 +115,22 @@ class GoogleClientFactory
         $client->setClientId($cfg['web']['client_id']);
         $client->setClientSecret($cfg['web']['client_secret']);
         $client->setRedirectUri($_ENV['OAUTH_REDIRECT_URI'] ?? 'http://localhost:8088/callback');
+
+        return $client;
+    }
+
+    /** Build a client, wired to whichever credential mode is available. */
+    public function client(): Client
+    {
+        if ($this->isServiceAccount()) {
+            $client = new Client();
+            $client->setApplicationName('Control de Asistencias BRP');
+            $client->setScopes(self::SCOPES);
+            $client->setAuthConfig($this->serviceAccountPath());
+            return $client;
+        }
+
+        $client = $this->oauthClient();
 
         $tokenPath = $this->tokenPath();
         if (file_exists($tokenPath)) {
@@ -112,8 +154,8 @@ class GoogleClientFactory
     /** The URL the psychologist has to open to grant access. */
     public function authUrl(): string
     {
-        $client = $this->client();
-        return $client->createAuthorizationUrl([
+        $client = $this->oauthClient();
+        return $client->createAuthUrl([
             'scope' => implode(' ', self::SCOPES),
             'access_type' => 'offline',
             'prompt' => 'consent',
@@ -124,7 +166,7 @@ class GoogleClientFactory
     /** Exchange the one-time code for a refresh token and store it. */
     public function storeTokenFromCode(string $code): void
     {
-        $client = $this->client();
+        $client = $this->oauthClient();
         $token = $client->fetchAccessTokenWithAuthCode($code);
         if (!empty($token['error'])) {
             throw new \RuntimeException('Google rechazo el codigo: ' . ($token['error_description'] ?? $token['error']));
