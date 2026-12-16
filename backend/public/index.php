@@ -56,6 +56,50 @@ $json = static function ($data, int $code = 200): void {
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
 };
 
+/**
+ * Guard de sesion.
+ *
+ * Las rutas de datos exigen sesion cuando el SSO esta configurado (o cuando
+ * SSO_REQUIRED=1). Sin SSO -desarrollo local- siguen abiertas, y al servir
+ * asi se deja una advertencia en el log: un modulo en Internet sin esto
+ * expone datos de personas.
+ */
+$exigirSesion = static function () use ($json): bool {
+    if (!App\SsoAuth::exigirSesionActiva()) {
+        return true;
+    }
+    try {
+        App\SsoAuth::exigirIdentidad();
+        return true;
+    } catch (App\SsoNoAutenticado $e) {
+        $json(['ok' => false, 'error' => 'No autenticado.', 'loginUrl' => $e->loginUrl()], 401);
+        return false;
+    }
+};
+
+/** Envuelve un handler para que exija sesion antes de correrlo. */
+$protegido = static function (callable $handler) use ($exigirSesion): callable {
+    return static function (array $params = []) use ($handler, $exigirSesion): void {
+        if (!$exigirSesion()) {
+            return;
+        }
+        $handler($params);
+    };
+};
+
+
+/**
+ * Sin SSO configurado, las rutas de datos NO exigen sesión: es lo que permite
+ * trabajar en local. En un servidor público eso deja los datos abiertos, así
+ * que se deja dicho en el log, no solo en la documentación.
+ */
+if (!App\SsoAuth::exigirSesionActiva()) {
+    error_log(
+        'asistencia: se sirve SIN SSO (MERCURIO_BASE_URL / SSO_APP_SLUG sin configurar). '
+        . 'Las rutas de datos no exigen sesión. No publiques el módulo así.'
+    );
+}
+
 // ------------------------------------------------------------------ salud ----
 $router->get('/api/salud', function () use ($factory, $capa, $json): void {
     $json([
@@ -72,7 +116,7 @@ $router->get('/api/salud', function () use ($factory, $capa, $json): void {
 // Solo lectura: la PWA consulta, no escribe. La escritura sigue siendo AppSheet.
 
 /** Selector de evaluación: qué hay, de qué entidad y con cuánta gente. */
-$router->get('/api/evaluaciones', function () use ($capa, $json): void {
+$router->get('/api/evaluaciones', $protegido(function () use ($capa, $json): void {
     try {
         $conexion = $capa();
         $servicio = new App\EvaluacionesService($conexion);
@@ -80,10 +124,10 @@ $router->get('/api/evaluaciones', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
-});
+}));
 
 /** Cobertura y asistencia de una evaluación, con sus filtros. */
-$router->get('/api/cobertura', function () use ($capa, $json): void {
+$router->get('/api/cobertura', $protegido(function () use ($capa, $json): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
     if ($evaluacion === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
@@ -107,46 +151,85 @@ $router->get('/api/cobertura', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
-});
+}));
 
-/** Callback SSO estándar: intercambia `code`, valida en /me/identity y redirige a la PWA. */
+/**
+ * Callback del SSO: canjea el `code`, verifica el token del broker, pide la
+ * identidad a /me/identity y abre sesión.
+ *
+ * El `return_to` lo manda el hub; solo puede ser un camino interno (nunca una
+ * URL absoluta: sería un redirect abierto).
+ */
 $router->get('/sso/callback', function () use ($json): void {
     $code = trim((string)($_GET['code'] ?? ''));
+    $retorno = App\SsoAuth::retornoSeguro((string)($_GET['return_to'] ?? '/pwa/'));
+
     if ($code === '') {
-        $json(['ok' => false, 'error' => 'Falta el parámetro code de SSO.'], 400);
+        $json(['ok' => false, 'error' => 'Falta el código de inicio de sesión.'], 400);
         return;
     }
-    $token = App\SsoAuth::intercambiarCode($code);
-    if ($token === null) {
-        $json(['ok' => false, 'error' => 'No se pudo intercambiar el code de SSO.'], 401);
+    if (!App\SsoAuth::estaHabilitado()) {
+        $json(['ok' => false, 'error' => 'El inicio de sesión no está configurado en este servidor.'], 503);
         return;
     }
-    $identidad = App\SsoAuth::validarIdentidad($token);
-    if ($identidad === null) {
-        $json(['ok' => false, 'error' => 'Identidad inválida en /me/identity.'], 401);
+    if (App\SsoAuth::jwtSecreto() === '') {
+        /* Fail-closed: sin secreto no se puede verificar el token. */
+        $json([
+            'ok' => false,
+            'error' => 'El acceso por SSO no está disponible: falta el secreto del broker.',
+            'codigo' => 'SSO_JWT_SECRET_MISSING',
+        ], 503);
         return;
     }
-    App\SsoAuth::asegurarSesion();
-    $_SESSION['brp_sso'] = ['identidad' => $identidad];
-    header('Location: /pwa/');
+
+    try {
+        $broker = new App\SsoBroker(
+            App\SsoAuth::baseUrl(),
+            App\SsoAuth::appSlug(),
+            App\SsoAuth::appSecret(),
+        );
+        $canje = $broker->intercambiarCode($code, App\SsoAuth::jwtSecreto());
+        if (!$canje['ok']) {
+            $json(['ok' => false, 'error' => $canje['error'], 'codigo' => $canje['codigo']], $canje['estado']);
+            return;
+        }
+
+        $identidad = $broker->identidad((string)$canje['token']);
+        if (!$identidad['ok']) {
+            $json(['ok' => false, 'error' => 'No se pudo resolver la identidad del usuario.'], 401);
+            return;
+        }
+
+        App\SsoAuth::guardarIdentidad($identidad['usuario'], $identidad['tenants'], $identidad['permisos']);
+        header('Location: ' . $retorno);
+    } catch (Throwable $e) {
+        error_log('asistencia/sso: ' . $e->getMessage());
+        $json(['ok' => false, 'error' => 'Error en el inicio de sesión.'], 500);
+    }
 });
 
-/** Identidad actual de la sesión SSO (o 401 con loginUrl). */
+/** Identidad de la sesión actual (o 401 con la URL de reingreso). */
 $router->get('/api/me', function () use ($json): void {
     if (!App\SsoAuth::estaHabilitado()) {
         $json(['ok' => true, 'sso' => false, 'identidad' => null]);
         return;
     }
-    $identidad = App\SsoAuth::usuarioActual();
+    $identidad = App\SsoAuth::identidad();
     if ($identidad === null) {
-        $json(['ok' => false, 'error' => 'No autenticado.', 'loginUrl' => App\SsoAuth::shellUrl()], 401);
+        $json(['ok' => false, 'error' => 'No autenticado.', 'loginUrl' => App\SsoAuth::loginUrl('/pwa/')], 401);
         return;
     }
     $json(['ok' => true, 'sso' => true, 'identidad' => $identidad]);
 });
 
+/** Cierre de sesión: se olvida la identidad y se vuelve al shell del hub. */
+$router->get('/sso/logout', function (): void {
+    App\SsoAuth::cerrarSesion();
+    header('Location: ' . App\SsoAuth::shellUrl() ?: '/');
+});
+
 /** Exportación CSV de empleados activos sin asistencia registrada. */
-$router->get('/api/faltantes', function () use ($capa, $json): void {
+$router->get('/api/faltantes', $protegido(function () use ($capa, $json): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
     if ($evaluacion === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
@@ -172,10 +255,10 @@ $router->get('/api/faltantes', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
-});
+}));
 
 /** Resultados BRP (gauges) de la tabulación vigente, por dimensión y grupo. */
-$router->get('/api/resultados', function () use ($capa, $json): void {
+$router->get('/api/resultados', $protegido(function () use ($capa, $json): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
     if ($evaluacion === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
@@ -197,7 +280,7 @@ $router->get('/api/resultados', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
-});
+}));
 
 // ------------------------------------------------------- authorizing --------
 $router->get('/auth/login', function () use ($factory): void {
@@ -238,12 +321,12 @@ $router->get('/callback', function () use ($factory): void {
 // The operator decides by looking at the paper. The id is the pipeline's
 // (img-36), not a file name: images.manifest.json maps it.
 $catalogo = new App\CatalogoFotos($root . '/../bench');
-$router->get('/foto/{id}', function (array $p) use ($catalogo): void {
+$router->get('/foto/{id}', $protegido(function (array $p) use ($catalogo): void {
     $catalogo->servir($p['id']);
-});
+}));
 
 // --------------------------------------------------------------- el cruce ----
-$router->get('/api/cruce', function () use ($root, $json): void {
+$router->get('/api/cruce', $protegido(function () use ($root, $json): void {
     $file = $root . '/../bench/out-71/registro.json';
     if (!file_exists($file)) {
         $json(['error' => 'falta bench/out-71/registro.json'], 404);
@@ -251,10 +334,10 @@ $router->get('/api/cruce', function () use ($root, $json): void {
     }
     header('Content-Type: application/json; charset=utf-8');
     readfile($file);
-});
+}));
 
 /** Escribir el cruce completo en la planilla, una fila por foto. */
-$router->post('/api/push', function () use ($factory, $root, $json): void {
+$router->post('/api/push', $protegido(function () use ($factory, $root, $json): void {
     try {
         $writer = App\CruceWriter::fromEnv($factory);
         $csv = $root . '/../bench/out-71/registro-por-archivo.csv';
@@ -270,10 +353,10 @@ $router->post('/api/push', function () use ($factory, $root, $json): void {
     } catch (Throwable $e) {
         $json(['error' => $e->getMessage()], 500);
     }
-});
+}));
 
 /** Guardar las correcciones del operador. */
-$router->post('/api/correcciones', function () use ($factory, $root, $json): void {
+$router->post('/api/correcciones', $protegido(function () use ($factory, $root, $json): void {
     try {
         $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
         $correcciones = $in['correcciones'] ?? [];
@@ -306,12 +389,12 @@ $router->post('/api/correcciones', function () use ($factory, $root, $json): voi
     } catch (Throwable $e) {
         $json(['error' => $e->getMessage()], 500);
     }
-});
+}));
 
 // -------------------------------------------------------------- la pagina ----
-$router->get('/', function (): void {
+$router->get('/', $protegido(function (): void {
     header('Content-Type: text/html; charset=utf-8');
     readfile(__DIR__ . '/../public/index.html');
-});
+}));
 
 $router->dispatch();

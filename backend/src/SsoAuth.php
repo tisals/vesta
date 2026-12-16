@@ -1,0 +1,209 @@
+<?php
+/**
+ * SsoAuth — sesión y autorización del módulo.
+ *
+ * Regla CON-06: nunca firmar JWT propio ni crear login local. La identidad
+ * viene del broker (Mercury) y se valida contra `GET {MERCURIO_BASE_URL}/me/identity`.
+ *
+ * El flujo:
+ *   1. El hub lanza el módulo a `/sso/callback?code=...&return_to=...`.
+ *   2. El callback canjea el code por un token (`SsoBroker`), verifica la
+ *      firma del token (`SsoToken`) y pide la identidad a `/me/identity`.
+ *   3. La identidad (usuario + tenants + permisos) queda en la sesión.
+ *   4. Las rutas de datos exigen esa sesión: sin ella, 401 con la URL del
+ *      shell del hub para reingresar.
+ *
+ * Lo que NO hace: no existe cuenta local, no se resuelve el tenant desde el
+ * módulo (lo resuelve el token del broker) y no se firman tokens.
+ */
+
+namespace App;
+
+final class SsoAuth
+{
+    public const CLAVE_SESION = 'brp_sso';
+
+    /** Datos de la sesión: identidad, tenants y permisos del usuario. */
+    public const TENANT_SESION = 'tenants';
+    public const PERMISOS_SESION = 'permisos';
+
+    public static function baseUrl(): string
+    {
+        return rtrim(trim((string)Entorno::leer('MERCURIO_BASE_URL', '')), '/');
+    }
+
+    /** El slug que el broker conoce para esta app (aud del token). */
+    public static function appSlug(): string
+    {
+        return trim((string)Entorno::leer('SSO_APP_SLUG', ''));
+    }
+
+    /** Secreto HS256 con el que el broker firma el token de esta app. */
+    public static function jwtSecreto(): string
+    {
+        return trim((string)Entorno::leer('SSO_JWT_SECRET', ''));
+    }
+
+    /** URL del shell del hub: a dónde se manda al usuario para reingresar. */
+    public static function shellUrl(): string
+    {
+        return trim((string)Entorno::leer('SSO_SHELL_URL', ''));
+    }
+
+    public static function estaHabilitado(): bool
+    {
+        return self::baseUrl() !== '' && self::appSlug() !== '';
+    }
+
+    /**
+     * ¿Las rutas de datos deben exigir sesión?
+     *
+     * Sí cuando el SSO está configurado. `SSO_REQUIRED=1` lo fuerza aunque el
+     * broker no esté configurado (útil para un entorno de pruebas).
+     */
+    public static function exigirSesionActiva(): bool
+    {
+        if (self::estaHabilitado()) {
+            return true;
+        }
+        return Entorno::booleano('SSO_REQUIRED');
+    }
+
+    /** Secreto HMAC opcional del canje (el broker lo usa si viene). */
+    public static function appSecret(): ?string
+    {
+        $secreto = trim((string)Entorno::leer('SSO_APP_SECRET', ''));
+        return $secreto === '' ? null : $secreto;
+    }
+
+    /**
+     * Sesión con cookie endurecida. En local (http) la cookie no lleva
+     * `secure` porque el navegador la descartaría; en producción sí.
+     */
+    public static function asegurarSesion(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            return;
+        }
+        session_set_cookie_params([
+            'httponly' => true,
+            'samesite' => 'Lax',
+            'secure' => self::esHttps(),
+            'path' => '/',
+        ]);
+        session_start();
+    }
+
+    private static function esHttps(): bool
+    {
+        if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+            return true;
+        }
+        if (($_SERVER['SERVER_PORT'] ?? '') === '443') {
+            return true;
+        }
+        return strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    }
+
+    /**
+     * Identidad de la sesión actual, o null.
+     *
+     * @return array{usuario:array<string,mixed>, tenants:array<int,string>, permisos:array<int,string>}|null
+     */
+    public static function identidad(): ?array
+    {
+        self::asegurarSesion();
+        $datos = $_SESSION[self::CLAVE_SESION] ?? null;
+        if (!is_array($datos) || ($datos['usuario']['id'] ?? '') === '') {
+            return null;
+        }
+        return [
+            'usuario' => $datos['usuario'],
+            'tenants' => is_array($datos[self::TENANT_SESION] ?? null) ? $datos[self::TENANT_SESION] : [],
+            'permisos' => is_array($datos[self::PERMISOS_SESION] ?? null) ? $datos[self::PERMISOS_SESION] : [],
+        ];
+    }
+
+    /**
+     * La identidad o una excepción con la URL de reingreso.
+     *
+     * @return array{usuario:array<string,mixed>, tenants:array<int,string>, permisos:array<int,string>}
+     * @throws SsoNoAutenticado
+     */
+    public static function exigirIdentidad(): array
+    {
+        $identidad = self::identidad();
+        if ($identidad === null) {
+            throw new SsoNoAutenticado(self::loginUrl('/'));
+        }
+        return $identidad;
+    }
+
+    /**
+     * Guarda la identidad y renueva el id de sesión (evita session fixation).
+     *
+     * @param array<string,mixed> $usuario
+     * @param array<int,string> $tenants
+     * @param array<int,string> $permisos
+     */
+    public static function guardarIdentidad(array $usuario, array $tenants, array $permisos): void
+    {
+        self::asegurarSesion();
+        session_regenerate_id(true);
+        $_SESSION[self::CLAVE_SESION] = [
+            'usuario' => $usuario,
+            self::TENANT_SESION => array_values($tenants),
+            self::PERMISOS_SESION => array_values($permisos),
+        ];
+    }
+
+    /** Cierra la sesión y vuelve a generar el id. */
+    public static function cerrarSesion(): void
+    {
+        self::asegurarSesion();
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $p = session_get_cookie_params();
+            setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'] ?? '', (bool)$p['secure'], (bool)$p['httponly']);
+        }
+        session_regenerate_id(true);
+    }
+
+    /**
+     * URL para reingresar: el shell del hub con `lanzar` y `return_to`.
+     *
+     * El `return_to` solo puede ser un camino interno: un "//evil.com" o un
+     * "https://..."Absolute son un redirect abierto.
+     */
+    public static function loginUrl(string $retorno = '/'): string
+    {
+        $shell = self::shellUrl();
+        if ($shell === '') {
+            return '/';
+        }
+
+        $retorno = self::retornoSeguro($retorno);
+        $separador = str_contains($shell, '?') ? '&' : '?';
+
+        return $shell . $separador . 'lanzar=' . rawurlencode(self::appSlug() !== '' ? self::appSlug() : 'asistencia')
+            . '&return_to=' . rawurlencode($retorno);
+    }
+
+    /**
+     * Un `return_to` que solo puede ser un camino del propio sitio.
+     */
+    public static function retornoSeguro(string $retorno): string
+    {
+        $retorno = trim($retorno);
+        if ($retorno === '' || $retorno[0] !== '/') {
+            return '/';
+        }
+        if (str_starts_with($retorno, '//')) {
+            return '/';
+        }
+        if (preg_match('#^[a-zA-Z][a-zA-Z0-9+.-]*://#', $retorno) === 1) {
+            return '/';
+        }
+        return $retorno;
+    }
+}
