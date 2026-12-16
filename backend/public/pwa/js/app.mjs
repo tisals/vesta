@@ -127,6 +127,8 @@ export function normalizarCobertura(payload) {
       },
     },
     hayTabulacion: filas > 0,
+    entidades: lista(p.entidades).map((e) => String(e || '').trim()).filter((e) => e !== ''),
+    filtrosDisponibles: (p.filtrosDisponibles && typeof p.filtrosDisponibles === 'object') ? p.filtrosDisponibles : {},
   };
 }
 
@@ -174,12 +176,14 @@ export function normalizarResultados(payload) {
         participantesB: numero(fila.participantesB),
         aplicadas: numero(fila.aplicadas),
         maestra: numero(fila.maestra),
+        inactivos: numero(fila.inactivos),
         cobertura: numero(fila.cobertura),
         gauges,
       };
     });
 
   return {
+    entidades: listaDe(p.entidades).map(texto).filter((d) => d !== ''),
     dimensiones: listaDe(p.dimensiones).map(texto).filter((d) => d !== ''),
     filas,
     notas: listaDe(p.notas).map(texto).filter((t) => t !== ''),
@@ -205,6 +209,35 @@ export function formatearPuntaje(valor) {
   const numero = typeof valor === 'number' ? valor : Number(valor);
   if (!Number.isFinite(numero)) return SIN_DATO;
   return numero.toFixed(1).replace('.', ',');
+}
+
+/**
+ * Umbral de cobertura de la evaluación, si la hoja lo define.
+ *
+ * La columna `Meta` de `Evaluaciones` viene vacía en la mayoría de las
+ * evaluaciones: en ese caso NO hay umbral y la cobertura se muestra sin
+ * veredicto. Un 80 de relleno haría ver "bien" o "mal" una cobertura contra
+ * un objetivo que nadie definió.
+ */
+export function umbralMeta(evaluacion) {
+  if (!evaluacion || typeof evaluacion !== 'object') return null;
+  const meta = evaluacion.meta;
+  if (typeof meta !== 'number' || !Number.isFinite(meta) || meta <= 0) return null;
+  return meta;
+}
+
+/**
+ * Cuántos de la maestra todavía no asiste.
+ *
+ * Si falta alguno de los dos números, el resultado es null ("Sin dato"):
+ * restar con `|| 0` convertía un dato ausente en "0 faltantes", que se lee
+ * como cobertura completa.
+ */
+export function faltantesDe(maestra, asistentes) {
+  const m = typeof maestra === 'number' && Number.isFinite(maestra) ? maestra : null;
+  const a = typeof asistentes === 'number' && Number.isFinite(asistentes) ? asistentes : null;
+  if (m === null || a === null) return null;
+  return Math.max(0, m - a);
 }
 
 /**
@@ -365,11 +398,17 @@ function iniciar() {
   // -------------------------------------------------------------- filtros --
 
   function leerFiltros() {
-    const valor = (sel) => ($(sel).value || '').trim();
+    const valor = (sel) => ($(sel)?.value || '').trim();
     const filtros = {
       entidad: valor('#f-entidad'),
       ciudad: valor('#f-ciudad'),
-      dimension: valor('#f-dimension') || 'Area_1',
+      region: valor('#f-region'),
+      area_1: valor('#f-area-1'),
+      area_2: valor('#f-area-2'),
+      area_3: valor('#f-area-3'),
+      area_4: valor('#f-area-4'),
+      cargo: valor('#f-cargo'),
+      dimension: 'Area_1',
       desde: valor('#f-desde'),
       hasta: valor('#f-hasta'),
     };
@@ -380,6 +419,8 @@ function iniciar() {
   }
 
   function resumenFiltros() {
+    const el = $('#resumen-filtros');
+    if (!el) return;
     const partes = [];
     if (estado.filtros.entidad) partes.push(`entidad: ${estado.filtros.entidad}`);
     if (estado.filtros.ciudad) partes.push(`ciudad: ${estado.filtros.ciudad}`);
@@ -387,7 +428,7 @@ function iniciar() {
       partes.push(`periodo: ${estado.filtros.desde || 'inicio'} → ${estado.filtros.hasta || 'hoy'}`);
     }
     if (estado.filtros.dimension) partes.push(`grupo: ${estado.filtros.dimension}`);
-    $('#resumen-filtros').textContent = partes.join(' · ');
+    el.textContent = partes.join(' · ');
   }
 
   async function cargarCobertura() {
@@ -429,20 +470,54 @@ function iniciar() {
     const vm = normalizarCobertura(payload);
     const corte = vm.estadoProceso.corteAsistencia;
 
-    $('#kpi-asistencia').textContent = formatearPorcentaje(vm.cobertura.asistencia);
-    $('#kpi-asistencia').classList.toggle('sin-dato', vm.cobertura.asistencia === null);
-    $('#kpi-asistencia-detalle').textContent = vm.denominadores.asistencia === null
-      ? 'Sin denominador'
-      : `${formatearEntero(vm.totales.asistentes)} de ${formatearEntero(vm.denominadores.asistencia)} activos`;
+    let maestraA = 0;
+    let maestraB = 0;
+    let asistA = 0;
+    let asistB = 0;
+    for (const m of vm.porMunicipio || []) {
+      const f = String(m.forma || '').toUpperCase();
+      if (f === 'A') {
+        maestraA += Number(m.maestros) || 0;
+        asistA += Number(m.asistentes) || 0;
+      } else if (f === 'B') {
+        maestraB += Number(m.maestros) || 0;
+        asistB += Number(m.asistentes) || 0;
+      }
+    }
 
-    pintarKpi('#kpi-oficial', '#kpi-oficial-detalle', vm.cobertura.oficial, 'Necesita meta y retiros del cliente');
-    pintarKpi('#kpi-bruta', '#kpi-bruta-detalle', vm.cobertura.bruta, 'Necesita la meta del cliente');
+    const elMaestra = $('#kpi-maestra');
+    if (elMaestra) {
+      elMaestra.textContent = formatearEntero(vm.denominadores.asistencia);
+      elMaestra.classList.toggle('sin-dato', vm.denominadores.asistencia === null);
+    }
+    const elMaestraDet = $('#kpi-maestra-detalle');
+    if (elMaestraDet) {
+      elMaestraDet.textContent = `A: ${formatearEntero(maestraA)} | B: ${formatearEntero(maestraB)}`;
+    }
 
     $('#kpi-asistentes').textContent = formatearEntero(vm.totales.asistentes);
     $('#kpi-asistentes').classList.toggle('sin-dato', vm.totales.asistentes === null);
-    $('#kpi-asistentes-detalle').textContent = corte
-      ? `Corte de asistencia: ${fechaCorta(corte)}`
-      : 'Sin registros de asistencia';
+    $('#kpi-asistentes-detalle').textContent = `A: ${formatearEntero(asistA)} | B: ${formatearEntero(asistB)}`;
+
+    const cobGauge = $('#gauge-cobertura-cob');
+    if (cobGauge) {
+      cobGauge.textContent = '';
+      const cobVal = typeof vm.cobertura.asistencia === 'number' ? vm.cobertura.asistencia : null;
+      const cobTexto = cobVal !== null ? formatearPorcentaje(cobVal) : SIN_DATO;
+      const evActual = (estado.evaluaciones || []).find((e) => e.id === estado.evaluacion);
+      const metaVal = umbralMeta(evActual);
+      const colorCob = cobVal === null
+        ? '#c9d3d2'
+        : (metaVal === null ? '#009188' : (cobVal >= metaVal ? '#004843' : '#b45309'));
+      cobGauge.append(crearSvgGauge({
+        segmentos: [{ desde: 0, hasta: 100, color: colorCob }],
+        valor: cobVal,
+        maximo: 100,
+        textoCentro: cobTexto,
+        subtitulo: '% COBERTURA',
+        meta: metaVal,
+      }));
+    }
 
     marcarInsignia('#insignia-corte', corte ? `corte ${fechaCorta(corte)}` : '');
     $('#pie-fuente').textContent = payload?.fuente ? `Fuente: ${payload.fuente}` : '';
@@ -454,6 +529,13 @@ function iniciar() {
     pintarCiudades(vm.porMunicipio);
     pintarGrupos(vm.porGrupo);
     pintarNotas(vm.notas);
+    poblarEntidades('#f-entidad', vm.entidades);
+    poblarEntidades('#f-region', vm.filtrosDisponibles.region || []);
+    poblarEntidades('#f-area-1', vm.filtrosDisponibles.area_1 || []);
+    poblarEntidades('#f-area-2', vm.filtrosDisponibles.area_2 || []);
+    poblarEntidades('#f-area-3', vm.filtrosDisponibles.area_3 || []);
+    poblarEntidades('#f-area-4', vm.filtrosDisponibles.area_4 || []);
+    poblarEntidades('#f-cargo', vm.filtrosDisponibles.cargo || []);
     refrescarCiudades(vm.porMunicipio);
     resumenFiltros();
   }
@@ -511,38 +593,98 @@ function iniciar() {
     return tr;
   }
 
+  function urlFaltantesCsv(extra = {}) {
+    const params = {
+      evaluacion: estado.evaluacion || '',
+      ...(estado.filtros || {}),
+      ...extra,
+    };
+    return construirUrl(apiBase(), 'faltantes', params);
+  }
+
+  function ordenarLista(lista, orden, extractor) {
+    if (!orden || !orden.col) return lista;
+    const dir = orden.dir === 'asc' ? 1 : -1;
+    return [...lista].sort((a, b) => {
+      const va = extractor(a, orden.col);
+      const vb = extractor(b, orden.col);
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      if (va === null || va === undefined) return 1;
+      if (vb === null || vb === undefined) return -1;
+      return String(va).localeCompare(String(vb), 'es', { numeric: true }) * dir;
+    });
+  }
+
   function pintarCiudades(porMunicipio) {
+    estado.ultimasCiudades = porMunicipio || [];
     const cuerpo = document.querySelector('#tabla-ciudad tbody');
     cuerpo.textContent = '';
     if (!Array.isArray(porMunicipio) || porMunicipio.length === 0) {
       cuerpo.append(filaVacia(5, 'Sin ciudades con maestra en el filtro.'));
       return;
     }
-    for (const fila of porMunicipio) {
-      cuerpo.append(celdas(fila, [
+    const ordenadas = ordenarLista(porMunicipio, estado.ordenCiudad, (f, col) => {
+      if (col === 'ciudad') return etiquetaCiudad(f);
+      return f[col] ?? null;
+    });
+    for (const fila of ordenadas) {
+      const tr = celdas(fila, [
         etiquetaCiudad(fila),
-        fila.forma || '—',
         formatearEntero(fila.maestros),
         formatearEntero(fila.asistentes),
         formatearPorcentaje(fila.cobertura),
-      ]));
+      ]);
+      const tdCsv = document.createElement('td');
+      tdCsv.className = 'num faltan-celda';
+      const faltan = faltantesDe(fila.maestros, fila.asistentes);
+      const spanNum = document.createElement('span');
+      spanNum.textContent = formatearEntero(faltan);
+      const link = document.createElement('a');
+      link.className = 'btn-csv-icon';
+      link.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 1a.75.75 0 0 1 .75.75v7.19l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V1.75A.75.75 0 0 1 8 1ZM2.75 13.5a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z"/></svg>';
+      link.title = `Descargar faltantes de ${etiquetaCiudad(fila)}`;
+      link.href = urlFaltantesCsv({
+        ciudad: fila.codigo || '(Sin ciudad)',
+        forma: fila.forma || '',
+      });
+      tdCsv.append(spanNum, link);
+      tr.append(tdCsv);
+      cuerpo.append(tr);
     }
   }
 
   function pintarGrupos(porGrupo) {
+    estado.ultimosGrupos = porGrupo || [];
     const cuerpo = document.querySelector('#tabla-grupo tbody');
     cuerpo.textContent = '';
     if (!Array.isArray(porGrupo) || porGrupo.length === 0) {
-      cuerpo.append(filaVacia(4, 'Sin grupos con maestra en el filtro.'));
+      cuerpo.append(filaVacia(5, 'Sin grupos con maestra en el filtro.'));
       return;
     }
-    for (const fila of porGrupo) {
-      cuerpo.append(celdas(fila, [
+    const ordenadas = ordenarLista(porGrupo, estado.ordenGrupo, (f, col) => f[col] ?? null);
+    for (const fila of ordenadas) {
+      const tr = celdas(fila, [
         fila.grupo || '—',
         formatearEntero(fila.maestra),
         formatearEntero(fila.asistentes),
         formatearPorcentaje(fila.cobertura),
-      ]));
+      ]);
+      const tdCsv = document.createElement('td');
+      tdCsv.className = 'num faltan-celda';
+      const faltan = faltantesDe(fila.maestra, fila.asistentes);
+      const spanNum = document.createElement('span');
+      spanNum.textContent = formatearEntero(faltan);
+      const link = document.createElement('a');
+      link.className = 'btn-csv-icon';
+      link.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 1a.75.75 0 0 1 .75.75v7.19l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V1.75A.75.75 0 0 1 8 1ZM2.75 13.5a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z"/></svg>';
+      link.title = `Descargar faltantes de ${fila.grupo || 'grupo'}`;
+      link.href = urlFaltantesCsv({
+        dimension: 'Area_1',
+        grupo: fila.grupo || '',
+      });
+      tdCsv.append(spanNum, link);
+      tr.append(tdCsv);
+      cuerpo.append(tr);
     }
   }
 
@@ -558,6 +700,8 @@ function iniciar() {
 
   function pintarNotas(notas) {
     const lista = $('#notas');
+    const bloque = $('#bloque-notas');
+    if (!lista || !bloque) return;
     lista.textContent = '';
     if (!Array.isArray(notas) || notas.length === 0) {
       $('#bloque-notas').hidden = true;
@@ -572,6 +716,30 @@ function iniciar() {
   }
 
   /** El selector de ciudad se llena con lo que la API devolvió, sin inventar. */
+  function poblarEntidades(selectSel, entidades, incluirTodas = true) {
+    const select = $(selectSel);
+    if (!select) return;
+    const actual = select.value;
+    select.textContent = '';
+    if (incluirTodas) {
+      const todas = document.createElement('option');
+      todas.value = '';
+      todas.textContent = 'Todas';
+      select.append(todas);
+    }
+    for (const ent of entidades || []) {
+      const op = document.createElement('option');
+      op.value = ent;
+      op.textContent = ent;
+      select.append(op);
+    }
+    if (actual && (entidades || []).includes(actual)) {
+      select.value = actual;
+    } else if (!incluirTodas && entidades && entidades.length > 0) {
+      select.value = entidades[0];
+    }
+  }
+
   function refrescarCiudades(porMunicipio) {
     const select = $('#f-ciudad');
     const actual = select.value;
@@ -612,12 +780,18 @@ function iniciar() {
     if (!estado.evaluacion || estado.cargandoResultados) return;
     estado.cargandoResultados = true;
     try {
-      const datos = await pedir('resultados', { evaluacion: estado.evaluacion });
+      const entidadRes = ($('#f-res-entidad')?.value || $('#f-entidad')?.value || '').trim();
+      const params = { evaluacion: estado.evaluacion };
+      if (entidadRes) params.entidad = entidadRes;
+      const datos = await pedir('resultados', params);
       estado.resultadosVm = normalizarResultados(datos);
       ocultarAvisoRes();
+      poblarEntidades('#f-res-entidad', estado.resultadosVm.entidades);
       poblarDimensionesRes();
       poblarGruposRes();
       pintarResultados();
+      poblarDimensionesMapa();
+      pintarMapa();
     } catch (error) {
       mostrarAvisoRes(error.message, true);
     } finally {
@@ -676,71 +850,204 @@ function iniciar() {
       : (grupos.includes('General') ? 'General' : grupos[0]);
   }
 
-  function gradienteBaremo(baremo) {
-    const limites = (baremo && baremo.limites) || [];
-    if (limites.length === 0) return '';
-    const maximo = limites[limites.length - 1] || 100;
-    const partes = [];
-    let desde = 0;
-    limites.forEach((limite, i) => {
-      const hasta = Math.min(100, Math.max(0, (limite / maximo) * 100));
-      const color = NIVELES[i] ? NIVELES[i].color : '#9aa5b1';
-      partes.push(`${color} ${desde.toFixed(2)}%`, `${color} ${hasta.toFixed(2)}%`);
-      desde = hasta;
-    });
-    return `linear-gradient(90deg, ${partes.join(', ')})`;
+  function crearArcoSvg(cx, cy, r, angInicio, angFin) {
+    const rad = (deg) => (deg * Math.PI) / 180;
+    const x1 = cx + r * Math.cos(rad(angInicio));
+    const y1 = cy + r * Math.sin(rad(angInicio));
+    const x2 = cx + r * Math.cos(rad(angFin));
+    const y2 = cy + r * Math.sin(rad(angFin));
+    const largeArc = Math.abs(angFin - angInicio) > 180 ? 1 : 0;
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
   }
+
+  function crearSvgGauge({ segmentos, valor, maximo, textoCentro, subtitulo, meta = null }) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 220 148');
+    svg.setAttribute('class', 'gauge-svg');
+
+    const cx = 110;
+    const cy = 110;
+    const r = 78;
+    const angMin = 150;
+    const angMax = 390;
+    const rango = angMax - angMin;
+
+    for (const seg of segmentos) {
+      const a1 = angMin + (seg.desde / maximo) * rango;
+      const a2 = angMin + (seg.hasta / maximo) * rango;
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', crearArcoSvg(cx, cy, r, a1, a2));
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', seg.color);
+      path.setAttribute('stroke-width', '22');
+      svg.append(path);
+    }
+
+    if (typeof valor === 'number' && Number.isFinite(valor)) {
+      const clamped = Math.min(maximo, Math.max(0, valor));
+      const ang = angMin + (clamped / maximo) * rango;
+      const rad = (ang * Math.PI) / 180;
+      const nx = cx + (r - 6) * Math.cos(rad);
+      const ny = cy + (r - 6) * Math.sin(rad);
+
+      const aguja = document.createElementNS(ns, 'line');
+      aguja.setAttribute('x1', String(cx));
+      aguja.setAttribute('y1', String(cy));
+      aguja.setAttribute('x2', nx.toFixed(2));
+      aguja.setAttribute('y2', ny.toFixed(2));
+      aguja.setAttribute('stroke', '#1f2933');
+      aguja.setAttribute('stroke-width', '3');
+      aguja.setAttribute('stroke-linecap', 'round');
+      svg.append(aguja);
+
+      const centro = document.createElementNS(ns, 'circle');
+      centro.setAttribute('cx', String(cx));
+      centro.setAttribute('cy', String(cy));
+      centro.setAttribute('r', '10');
+      centro.setAttribute('fill', '#ffffff');
+      centro.setAttribute('stroke', '#3e4c59');
+      centro.setAttribute('stroke-width', '4');
+      svg.append(centro);
+    }
+
+    if (typeof meta === 'number' && Number.isFinite(meta)) {
+      const clampedMeta = Math.min(maximo, Math.max(0, meta));
+      const angMeta = angMin + (clampedMeta / maximo) * rango;
+      const radMeta = (angMeta * Math.PI) / 180;
+      const mx = cx + r * Math.cos(radMeta);
+      const my = cy + r * Math.sin(radMeta);
+      const puntoMeta = document.createElementNS(ns, 'circle');
+      puntoMeta.setAttribute('cx', mx.toFixed(2));
+      puntoMeta.setAttribute('cy', my.toFixed(2));
+      puntoMeta.setAttribute('r', '5');
+      puntoMeta.setAttribute('fill', '#ffffff');
+      puntoMeta.setAttribute('stroke', '#1f2933');
+      puntoMeta.setAttribute('stroke-width', '2.5');
+      svg.append(puntoMeta);
+    }
+
+    if (subtitulo) {
+      const sub = document.createElementNS(ns, 'text');
+      sub.setAttribute('x', String(cx));
+      sub.setAttribute('y', '84');
+      sub.setAttribute('text-anchor', 'middle');
+      sub.setAttribute('class', 'gauge-svg-sub');
+      sub.textContent = subtitulo;
+      svg.append(sub);
+    }
+
+    const txt = document.createElementNS(ns, 'text');
+    txt.setAttribute('x', String(cx));
+    txt.setAttribute('y', subtitulo ? '138' : '132');
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('class', 'gauge-svg-val');
+    txt.textContent = textoCentro;
+    svg.append(txt);
+
+    return svg;
+  }
+
+  const ORDEN_GAUGES = [
+    { key: 'estresA', titulo: 'Estrés Forma A', forma: 'A' },
+    { key: 'extralaboralA', titulo: 'Extralaboral Forma A', forma: 'A' },
+    { key: 'intralaboralA', titulo: 'Intralaboral Forma A', forma: 'A' },
+    { key: 'estresB', titulo: 'Estrés Forma B', forma: 'B' },
+    { key: 'extralaboralB', titulo: 'Extralaboral Forma B', forma: 'B' },
+    { key: 'intralaboralB', titulo: 'Intralaboral Forma B', forma: 'B' },
+  ];
 
   function tarjetaGauge(dim, g) {
     const tarjeta = document.createElement('div');
-    tarjeta.className = 'gauge-card';
+    const esFormaA = dim.forma === 'A' || dim.key.endsWith('A');
+    const esFormaB = dim.forma === 'B' || dim.key.endsWith('B');
+    tarjeta.className = `gauge-card${esFormaA ? ' forma-a' : esFormaB ? ' forma-b' : ''}`;
     const fuera = !!(g && g.fueraDeRango);
     if (fuera) tarjeta.classList.add('fuera');
 
     const titulo = document.createElement('p');
     titulo.className = 'gauge-titulo';
-    titulo.textContent = dim.columna;
+    titulo.textContent = dim.titulo || dim.columna;
 
-    const puntajeEl = document.createElement('p');
-    puntajeEl.className = 'gauge-puntaje';
-    puntajeEl.textContent = formatearPuntaje(g ? g.puntaje : null);
+    const cuerpo = document.createElement('div');
+    cuerpo.className = 'gauge-cuerpo';
 
-    const nivelEl = document.createElement('span');
-    nivelEl.className = 'gauge-nivel';
-    if (fuera) {
-      nivelEl.textContent = 'Fuera de rango';
-      nivelEl.classList.add('sin-dato');
-    } else if (g && g.nivel) {
-      nivelEl.textContent = etiquetaDeNivel(g.nivel);
-      nivelEl.style.backgroundColor = colorDeNivel(g.nivel);
-    } else {
-      nivelEl.textContent = 'Sin dato';
-      nivelEl.classList.add('sin-dato');
-    }
-
-    const barra = document.createElement('div');
-    barra.className = 'gauge-barra';
     const baremo = g ? g.baremo : null;
-    const gradiente = gradienteBaremo(baremo);
-    if (gradiente) barra.style.background = gradiente;
-    if (g && typeof g.puntaje === 'number' && Number.isFinite(g.puntaje)) {
-      const limites = (baremo && baremo.limites) || [];
-      const maximo = limites[limites.length - 1] || 100;
-      const marca = document.createElement('span');
-      marca.className = 'gauge-marca';
-      marca.style.left = `${Math.min(100, Math.max(0, (g.puntaje / maximo) * 100))}%`;
-      barra.append(marca);
+    /*
+     * Sin baremo NO se inventa una escala: se muestra el puntaje y se dice
+     * que no hay baremo. Poner [20, 40, 60, 80, 100] de relleno presenta un
+     * baremo que nadie definió.
+     */
+    const limites = (baremo && Array.isArray(baremo.limites) && baremo.limites.length)
+      ? baremo.limites
+      : [];
+    const etiquetas = (baremo && Array.isArray(baremo.etiquetas)) ? baremo.etiquetas : [];
+    const maximo = limites.length ? limites[limites.length - 1] : 100;
+
+    const leyendaBox = document.createElement('div');
+    leyendaBox.className = 'gauge-leyenda-box';
+    let prev = 0;
+    limites.forEach((lim, i) => {
+      const item = document.createElement('div');
+      item.className = 'gauge-leyenda-item';
+      item.style.backgroundColor = NIVELES[i] ? NIVELES[i].color : '#9aa5b1';
+      const desdeTxt = prev === 0 ? '0' : formatearPuntaje(prev + 0.1);
+      const hastaTxt = formatearPuntaje(lim);
+      const r1 = document.createElement('span');
+      r1.className = 'gl-rango';
+      r1.textContent = `${desdeTxt} - ${hastaTxt}`;
+      const r2 = document.createElement('span');
+      r2.className = 'gl-nivel';
+      r2.textContent = etiquetas[i] || '';
+      item.append(r1, r2);
+      leyendaBox.append(item);
+      prev = lim;
+    });
+
+    const segmentos = [];
+    let desde = 0;
+    limites.forEach((lim, i) => {
+      segmentos.push({
+        desde,
+        hasta: lim,
+        color: NIVELES[i] ? NIVELES[i].color : '#9aa5b1',
+      });
+      desde = lim;
+    });
+    /* Sin baremo no hay bandas: un arco neutro, sin escala inventada. */
+    if (segmentos.length === 0) {
+      segmentos.push({ desde: 0, hasta: maximo, color: '#c9d3d2' });
     }
 
-    const leyenda = document.createElement('p');
-    leyenda.className = 'gauge-leyenda';
-    if (baremo && baremo.etiquetas && baremo.etiquetas.length > 0) {
-      leyenda.textContent = baremo.etiquetas
-        .map((etiqueta, i) => `≤ ${formatearPuntaje(baremo.limites[i] ?? null)} ${etiqueta}`)
-        .join(' · ');
+    const tienePuntaje = g && typeof g.puntaje === 'number' && Number.isFinite(g.puntaje);
+    const textoCentro = tienePuntaje ? formatearPuntaje(g.puntaje) : '(En blanco)';
+    const svg = crearSvgGauge({
+      segmentos,
+      valor: tienePuntaje ? g.puntaje : null,
+      maximo,
+      textoCentro,
+    });
+
+    const graficoWrap = document.createElement('div');
+    graficoWrap.className = 'gauge-grafico-wrap';
+    graficoWrap.append(svg);
+
+    if (g && g.nivel && !fuera) {
+      const badge = document.createElement('span');
+      badge.className = 'gauge-nivel';
+      badge.textContent = etiquetaDeNivel(g.nivel);
+      badge.style.backgroundColor = colorDeNivel(g.nivel);
+      graficoWrap.append(badge);
     }
 
-    tarjeta.append(titulo, puntajeEl, nivelEl, barra, leyenda);
+    cuerpo.append(leyendaBox, graficoWrap);
+    if (limites.length === 0) {
+      const sinBaremo = document.createElement('p');
+      sinBaremo.className = 'gauge-sin-baremo';
+      sinBaremo.textContent = 'Sin baremo: el puntaje se muestra sin escala.';
+      cuerpo.append(sinBaremo);
+    }
+    tarjeta.append(titulo, cuerpo);
     return tarjeta;
   }
 
@@ -759,15 +1066,31 @@ function iniciar() {
       nodo.classList.toggle('sin-dato', texto === SIN_DATO);
     };
     ponerKpi('#kpi-res-muestra', fila ? formatearEntero(fila.maestra) : SIN_DATO);
+    ponerKpi('#kpi-res-inactivos', fila && fila.inactivos !== undefined && fila.inactivos !== null ? formatearEntero(fila.inactivos) : SIN_DATO);
     ponerKpi('#kpi-res-evaluados', fila ? formatearEntero(fila.aplicadas) : SIN_DATO);
     ponerKpi('#kpi-res-formaa', fila ? formatearEntero(fila.participantesA) : SIN_DATO);
     ponerKpi('#kpi-res-formab', fila ? formatearEntero(fila.participantesB) : SIN_DATO);
-    ponerKpi('#kpi-res-cobertura', fila ? formatearPorcentaje(fila.cobertura) : SIN_DATO);
-    $('#kpi-res-cobertura-detalle').textContent = (fila && fila.cobertura !== null && fila.cobertura !== undefined)
-      ? `${formatearEntero(fila.aplicadas)} aplicadas sobre ${formatearEntero(fila.maestra)} de maestra`
-      : ((fila && fila.maestra !== null)
-        ? 'Ver notas: la cobertura no se calcula para esta evaluación'
-        : 'Necesita maestra calculable para el grupo');
+
+    const cobWrap = $('#gauge-cobertura-res');
+    if (cobWrap) {
+      cobWrap.textContent = '';
+      const cobVal = fila && typeof fila.cobertura === 'number' ? fila.cobertura : null;
+      const cobTexto = cobVal !== null ? formatearPorcentaje(cobVal) : SIN_DATO;
+      const evActual = (estado.evaluaciones || []).find((e) => e.id === estado.evaluacion);
+      const metaVal = umbralMeta(evActual);
+      const colorCob = cobVal === null
+        ? '#c9d3d2'
+        : (metaVal === null ? '#009188' : (cobVal >= metaVal ? '#004843' : '#b45309'));
+      const svgCob = crearSvgGauge({
+        segmentos: [{ desde: 0, hasta: 100, color: colorCob }],
+        valor: cobVal,
+        maximo: 100,
+        textoCentro: cobTexto,
+        subtitulo: '% COBERTURA',
+        meta: metaVal,
+      });
+      cobWrap.append(svgCob);
+    }
 
     const contenedor = $('#gauges-res');
     contenedor.textContent = '';
@@ -777,18 +1100,21 @@ function iniciar() {
       vacio.textContent = 'Sin datos de tabulación todavía.';
       contenedor.append(vacio);
     } else {
-      for (const dim of DIMENSIONES_GAUGE) {
+      for (const dim of ORDEN_GAUGES) {
         contenedor.append(tarjetaGauge(dim, fila.gauges[dim.key] || null));
       }
     }
 
     const lista = $('#notas-res');
-    lista.textContent = '';
-    $('#bloque-notas-res').hidden = vm.notas.length === 0;
-    for (const nota of vm.notas) {
-      const li = document.createElement('li');
-      li.textContent = nota;
-      lista.append(li);
+    const bloqueNotas = $('#bloque-notas-res');
+    if (lista && bloqueNotas) {
+      lista.textContent = '';
+      bloqueNotas.hidden = vm.notas.length === 0;
+      for (const nota of vm.notas) {
+        const li = document.createElement('li');
+        li.textContent = nota;
+        lista.append(li);
+      }
     }
   }
 
@@ -801,12 +1127,17 @@ function iniciar() {
     cargarResultados();
   });
 
-  $('#btn-limpiar').addEventListener('click', () => {
+  $('#btn-limpiar')?.addEventListener('click', () => {
     $('#f-entidad').value = '';
     $('#f-ciudad').value = '';
+    if ($('#f-region')) $('#f-region').value = '';
+    if ($('#f-area-1')) $('#f-area-1').value = '';
+    if ($('#f-area-2')) $('#f-area-2').value = '';
+    if ($('#f-area-3')) $('#f-area-3').value = '';
+    if ($('#f-area-4')) $('#f-area-4').value = '';
+    if ($('#f-cargo')) $('#f-cargo').value = '';
     $('#f-desde').value = '';
     $('#f-hasta').value = '';
-    $('#f-dimension').value = 'Area_1';
     estado.filtros = leerFiltros();
     cargarCobertura();
   });
@@ -822,21 +1153,182 @@ function iniciar() {
     cargarResultados();
   });
 
+  function poblarDimensionesMapa() {
+    const select = $('#f-mapa-dimension');
+    const vm = estado.resultadosVm;
+    if (!select || !vm) return;
+    const actual = select.value;
+    select.textContent = '';
+    if (vm.dimensiones.length === 0) {
+      const op = document.createElement('option');
+      op.value = '';
+      op.textContent = 'Sin tabulación';
+      select.append(op);
+      return;
+    }
+    for (const dim of vm.dimensiones) {
+      const op = document.createElement('option');
+      op.value = dim;
+      op.textContent = dim;
+      select.append(op);
+    }
+    select.value = vm.dimensiones.includes(actual) ? actual : vm.dimensiones[0];
+  }
+
+  function pintarMapa() {
+    const cont = $('#mapa-contenedor');
+    const ley = $('#mapa-leyenda');
+    const vm = estado.resultadosVm;
+    if (!cont || !ley) return;
+
+    ley.textContent = '';
+    for (const n of NIVELES.filter((x) => x.key !== 'CRITICO')) {
+      const chip = document.createElement('span');
+      chip.className = 'mapa-chip';
+      chip.style.backgroundColor = n.color;
+      chip.textContent = n.etiqueta;
+      ley.append(chip);
+    }
+
+    cont.textContent = '';
+    if (!vm || vm.filas.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'ayuda';
+      p.textContent = 'Sin datos de tabulación para mostrar el mapa.';
+      cont.append(p);
+      return;
+    }
+
+    const dim = $('#f-mapa-dimension')?.value || vm.dimensiones[0];
+    const filas = filasDeDimension(vm, dim);
+    if (filas.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'ayuda';
+      p.textContent = 'No hay grupos para este agrupamiento.';
+      cont.append(p);
+      return;
+    }
+
+    const tabla = document.createElement('table');
+    tabla.className = 'mapa-tabla';
+    const thead = document.createElement('thead');
+    const trHead = document.createElement('tr');
+    const thGrupo = document.createElement('th');
+    thGrupo.textContent = 'Grupo';
+    trHead.append(thGrupo);
+    for (const d of DIMENSIONES_GAUGE) {
+      const th = document.createElement('th');
+      th.textContent = d.columna;
+      trHead.append(th);
+    }
+    thead.append(trHead);
+
+    const grupoActivo = $('#f-res-grupo')?.value || '';
+    const tbody = document.createElement('tbody');
+    for (const fila of filas) {
+      const tr = document.createElement('tr');
+      tr.className = 'mapa-fila';
+      if (fila.grupo === grupoActivo) {
+        tr.classList.add('activa');
+      }
+      tr.addEventListener('click', () => {
+        const selDim = $('#f-res-dimension');
+        const selGrupo = $('#f-res-grupo');
+        if (selDim && selDim.value !== dim) {
+          selDim.value = dim;
+          poblarGruposRes();
+        }
+        if (selGrupo) {
+          selGrupo.value = fila.grupo;
+        }
+        pintarResultados();
+        pintarMapa();
+        const bloqueGauges = $('#bloque-gauges-res');
+        if (bloqueGauges) {
+          bloqueGauges.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+      const tdNombre = document.createElement('td');
+      tdNombre.className = 'mapa-grupo';
+      tdNombre.textContent = fila.grupo;
+      tr.append(tdNombre);
+      for (const d of DIMENSIONES_GAUGE) {
+        const g = fila.gauges[d.key];
+        const td = document.createElement('td');
+        td.className = 'mapa-celda';
+        if (g && g.nivel && !g.fueraDeRango) {
+          td.style.backgroundColor = colorDeNivel(g.nivel);
+          td.title = `${fila.grupo} · ${d.columna}: ${etiquetaDeNivel(g.nivel)}`;
+        } else {
+          td.style.backgroundColor = '#e4e7eb';
+          td.title = `${fila.grupo} · ${d.columna}: Sin dato`;
+        }
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+
+    tabla.append(thead, tbody);
+    cont.append(tabla);
+  }
+
+  for (const sel of ['#f-entidad', '#f-ciudad', '#f-region', '#f-area-1', '#f-area-2', '#f-area-3', '#f-area-4', '#f-cargo']) {
+    $(sel)?.addEventListener('change', () => {
+      estado.filtros = leerFiltros();
+      cargarCobertura();
+    });
+  }
+
+  $('#f-res-entidad')?.addEventListener('change', () => {
+    cargarResultados();
+  });
+
+  $('#btn-exportar-faltantes')?.addEventListener('click', () => {
+    if (!estado.evaluacion) return;
+    window.location.href = urlFaltantesCsv();
+  });
+
+  for (const th of document.querySelectorAll('#tabla-ciudad th.ordenable')) {
+    th.addEventListener('click', () => {
+      const col = th.dataset.col;
+      const prev = estado.ordenCiudad;
+      estado.ordenCiudad = { col, dir: prev && prev.col === col && prev.dir === 'desc' ? 'asc' : 'desc' };
+      pintarCiudades(estado.ultimasCiudades || []);
+    });
+  }
+
+  for (const th of document.querySelectorAll('#tabla-grupo th.ordenable')) {
+    th.addEventListener('click', () => {
+      const col = th.dataset.col;
+      const prev = estado.ordenGrupo;
+      estado.ordenGrupo = { col, dir: prev && prev.col === col && prev.dir === 'desc' ? 'asc' : 'desc' };
+      pintarGrupos(estado.ultimosGrupos || []);
+    });
+  }
+
   $('#f-res-dimension').addEventListener('change', () => {
     poblarGruposRes();
     pintarResultados();
+    const mapaSelect = $('#f-mapa-dimension');
+    if (mapaSelect && Array.from(mapaSelect.options).some((o) => o.value === $('#f-res-dimension').value)) {
+      mapaSelect.value = $('#f-res-dimension').value;
+      pintarMapa();
+    }
   });
 
   $('#f-res-grupo').addEventListener('change', () => {
     pintarResultados();
   });
 
+  $('#f-mapa-dimension')?.addEventListener('change', () => {
+    pintarMapa();
+  });
+
   (async () => {
     try {
       await cargarEvaluaciones();
       estado.filtros = leerFiltros();
-      await cargarCobertura();
-      await cargarResultados();
+      await Promise.all([cargarCobertura(), cargarResultados()]);
     } catch (error) {
       mostrarAviso(error.message, true);
     }

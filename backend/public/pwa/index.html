@@ -24,7 +24,6 @@
   <div class="shell">
     <div>
       <h1>Cobertura BRP</h1>
-      <p>Consulta de cobertura, asistencia y riesgo. Solo lectura: no se marca nada acá.</p>
     </div>
     <div class="header-meta">
       <span class="insignia" id="insignia-fuente" hidden></span>
@@ -37,7 +36,6 @@
   <div class="shell">
     <button class="tab" role="tab" id="tab-cobertura" aria-controls="panel-cobertura" aria-selected="true" data-tab="cobertura">Cobertura</button>
     <button class="tab" role="tab" id="tab-resultados" aria-controls="panel-resultados" aria-selected="false" data-tab="resultados">Resultados</button>
-    <button class="tab" role="tab" id="tab-mapa" aria-controls="panel-mapa" aria-selected="false" data-tab="mapa">Mapa de riesgo</button>
     <button class="tab" role="tab" id="tab-pruebas" aria-controls="panel-pruebas" aria-selected="false" data-tab="pruebas">Pruebas adicionales</button>
   </div>
 </nav>
@@ -47,118 +45,131 @@
   <!-- ------------------------------------------------------------ Cobertura -->
   <section class="panel" id="panel-cobertura" role="tabpanel" aria-labelledby="tab-cobertura" data-activo="true">
 
-    <div class="param-panel">
-      <div class="param-grid">
-        <div class="campo">
-          <label for="f-evaluacion">Evaluación</label>
-          <select id="f-evaluacion"></select>
+    <div class="cob-top-grid">
+      <div class="param-panel cob-filtros">
+        <div class="param-grid">
+          <div class="campo">
+            <label for="f-evaluacion">Evaluación</label>
+            <select id="f-evaluacion"></select>
+          </div>
+          <div class="campo">
+            <label for="f-entidad">Entidad</label>
+            <select id="f-entidad"><option value="">Todas</option></select>
+          </div>
+          <div class="campo">
+            <label for="f-ciudad">Ciudad</label>
+            <select id="f-ciudad"><option value="">Todas</option></select>
+          </div>
+          <div class="campo">
+            <label for="f-region">Regional</label>
+            <select id="f-region"><option value="">Todas</option></select>
+          </div>
+          <div class="campo">
+            <label for="f-area-1">Área 1</label>
+            <select id="f-area-1"><option value="">Todas</option></select>
+          </div>
+          <div class="campo">
+            <label for="f-area-2">Área 2</label>
+            <select id="f-area-2"><option value="">Todas</option></select>
+          </div>
+          <div class="campo">
+            <label for="f-area-3">Área 3</label>
+            <select id="f-area-3"><option value="">Todas</option></select>
+          </div>
+          <div class="campo">
+            <label for="f-area-4">Área 4</label>
+            <select id="f-area-4"><option value="">Todas</option></select>
+          </div>
+          <div class="campo">
+            <label for="f-desde">Desde</label>
+            <input id="f-desde" type="date">
+          </div>
+          <div class="campo">
+            <label for="f-hasta">Hasta</label>
+            <input id="f-hasta" type="date">
+          </div>
+          <div class="campo">
+            <label for="f-cargo">Cargo</label>
+            <select id="f-cargo"><option value="">Todos</option></select>
+          </div>
+          <div class="campo cob-accion-celda">
+            <button class="boton" id="btn-aplicar" type="button">Actualizar</button>
+            <button class="boton secundario" id="btn-limpiar" type="button">Limpiar filtros</button>
+          </div>
         </div>
-        <div class="campo">
-          <label for="f-entidad">Entidad</label>
-          <input id="f-entidad" type="text" placeholder="Todas" autocomplete="off">
-        </div>
-        <div class="campo">
-          <label for="f-ciudad">Ciudad</label>
-          <select id="f-ciudad"><option value="">Todas</option></select>
-        </div>
-        <div class="campo">
-          <label for="f-dimension">Agrupar por</label>
-          <select id="f-dimension">
-            <option value="Area_1">Área 1</option>
-            <option value="Area_2">Área 2</option>
-            <option value="Area_3">Área 3</option>
-            <option value="Region">Regional</option>
-            <option value="Ciudad">Ciudad</option>
-            <option value="Desc_Cargo">Cargo</option>
-          </select>
-        </div>
-        <div class="campo">
-          <label for="f-desde">Desde</label>
-          <input id="f-desde" type="date">
-        </div>
-        <div class="campo">
-          <label for="f-hasta">Hasta</label>
-          <input id="f-hasta" type="date">
-        </div>
+        <p class="ayuda" id="resumen-filtros"></p>
       </div>
-      <div class="acciones-filtro">
-        <button class="boton" id="btn-aplicar" type="button">Aplicar filtros</button>
-        <button class="boton secundario" id="btn-limpiar" type="button">Limpiar</button>
-        <span id="resumen-filtros" class="ayuda"></span>
+
+      <div class="cob-kpis">
+        <div class="cob-kpis-top">
+          <div class="tarjeta">
+            <p class="rotulo">Maestra</p>
+            <p class="valor" id="kpi-maestra">—</p>
+            <p class="detalle" id="kpi-maestra-detalle">—</p>
+          </div>
+          <div class="tarjeta">
+            <p class="rotulo">Asistentes</p>
+            <p class="valor" id="kpi-asistentes">—</p>
+            <p class="detalle" id="kpi-asistentes-detalle">—</p>
+          </div>
+        </div>
+        <div class="tarjeta cob-cobertura-card">
+          <div id="gauge-cobertura-cob" class="gauge-cobertura-wrap"></div>
+        </div>
       </div>
     </div>
 
     <div id="aviso-cobertura" class="estado" hidden></div>
 
-    <div class="tarjetas">
-      <div class="tarjeta destacada">
-        <p class="rotulo">Cobertura de asistencia</p>
-        <p class="valor" id="kpi-asistencia">—</p>
-        <p class="detalle" id="kpi-asistencia-detalle">Sin cargar</p>
-      </div>
-      <div class="tarjeta">
-        <p class="rotulo">Cobertura oficial</p>
-        <p class="valor sin-dato" id="kpi-oficial">Sin dato</p>
-        <p class="detalle" id="kpi-oficial-detalle">Necesita meta y retiros del cliente</p>
-      </div>
-      <div class="tarjeta">
-        <p class="rotulo">Cobertura bruta</p>
-        <p class="valor sin-dato" id="kpi-bruta">Sin dato</p>
-        <p class="detalle" id="kpi-bruta-detalle">Necesita la meta del cliente</p>
-      </div>
-      <div class="tarjeta">
-        <p class="rotulo">Asistentes</p>
-        <p class="valor" id="kpi-asistentes">—</p>
-        <p class="detalle" id="kpi-asistentes-detalle">Sin cargar</p>
-      </div>
-    </div>
-
-    <div class="bloque">
-      <h2>Asistencia por día</h2>
-      <p class="ayuda">Empleados distintos con asistencia registrada, por día de programación.</p>
-      <div class="histograma" id="histograma"></div>
-    </div>
-
-    <div class="bloque">
-      <h2>Por ciudad</h2>
-      <p class="ayuda">Maestra = empleados activos de la ciudad y la forma. Cobertura = asistentes sobre maestra.</p>
-      <div class="tabla-scroll">
-        <table id="tabla-ciudad">
-          <thead>
-            <tr>
-              <th>Ciudad</th>
-              <th>Forma</th>
-              <th class="num">Maestra</th>
-              <th class="num">Asistentes</th>
-              <th class="num">Cobertura</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="bloque">
-      <h2>Por grupo ocupacional</h2>
-      <p class="ayuda" id="ayuda-grupo">El grupo sale de la columna de agrupamiento, no de una columna copiada.</p>
-      <div class="tabla-scroll">
-        <table id="tabla-grupo">
-          <thead>
-            <tr>
-              <th>Grupo</th>
-              <th class="num">Maestra</th>
-              <th class="num">Asistentes</th>
-              <th class="num">Cobertura</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="bloque" id="bloque-notas">
-      <h2>Qué no se puede afirmar todavía</h2>
+    <div class="bloque" id="bloque-notas" hidden>
+      <h2>Notas de la fuente</h2>
       <ul class="notas" id="notas"></ul>
+    </div>
+
+    <div class="bloque">
+      <div class="mapa-cabecera">
+        <h2>Asistencia por día</h2>
+        <button class="boton secundario" id="btn-exportar-faltantes" type="button">Exportar faltantes (CSV)</button>
+      </div>
+      <div class="histograma histograma-azul" id="histograma"></div>
+    </div>
+
+    <div class="cob-tablas-grid">
+      <div class="bloque">
+        <h2>Por ciudad</h2>
+        <div class="tabla-scroll">
+          <table id="tabla-ciudad">
+            <thead>
+              <tr>
+                <th class="ordenable" data-col="ciudad">Ciudad</th>
+                <th class="num ordenable" data-col="maestros">Maestra</th>
+                <th class="num ordenable" data-col="asistentes">Asistentes</th>
+                <th class="num ordenable" data-col="cobertura">Cobertura</th>
+                <th class="num">Faltan</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bloque">
+        <h2>Por grupo ocupacional</h2>
+        <div class="tabla-scroll">
+          <table id="tabla-grupo">
+            <thead>
+              <tr>
+                <th class="ordenable" data-col="grupo">Grupo</th>
+                <th class="num ordenable" data-col="maestra">Maestra</th>
+                <th class="num ordenable" data-col="asistentes">Asistentes</th>
+                <th class="num ordenable" data-col="cobertura">Cobertura</th>
+                <th class="num">Faltan</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
   </section>
@@ -166,72 +177,81 @@
   <!-- ----------------------------------------------------------- Resultados -->
   <section class="panel" id="panel-resultados" role="tabpanel" aria-labelledby="tab-resultados">
 
-    <div class="param-panel">
-      <div class="param-grid">
-        <div class="campo">
-          <label for="f-res-dimension">Dimensión (grupo ocupacional)</label>
-          <select id="f-res-dimension"><option value="">Sin tabulación</option></select>
-        </div>
-        <div class="campo">
-          <label for="f-res-grupo">Grupo</label>
-          <select id="f-res-grupo"><option value="">Sin grupos</option></select>
-        </div>
-      </div>
-      <div class="acciones-filtro">
-        <button class="boton" id="btn-res-aplicar" type="button">Actualizar resultados</button>
-        <span class="ayuda">La evaluación se elige en la pestaña Cobertura.</span>
-      </div>
-    </div>
-
     <div id="aviso-resultados" class="estado" hidden></div>
-
-    <div class="tarjetas">
-      <div class="tarjeta">
-        <p class="rotulo">Muestra (maestra)</p>
-        <p class="valor sin-dato" id="kpi-res-muestra">Sin dato</p>
-        <p class="detalle">Empleados activos del grupo</p>
-      </div>
-      <div class="tarjeta">
-        <p class="rotulo">Evaluados</p>
-        <p class="valor sin-dato" id="kpi-res-evaluados">Sin dato</p>
-        <p class="detalle">Forma A + Forma B</p>
-      </div>
-      <div class="tarjeta">
-        <p class="rotulo">Forma A</p>
-        <p class="valor sin-dato" id="kpi-res-formaa">Sin dato</p>
-        <p class="detalle">Participantes forma A</p>
-      </div>
-      <div class="tarjeta">
-        <p class="rotulo">Forma B</p>
-        <p class="valor sin-dato" id="kpi-res-formab">Sin dato</p>
-        <p class="detalle">Participantes forma B</p>
-      </div>
-      <div class="tarjeta destacada">
-        <p class="rotulo">% Cobertura</p>
-        <p class="valor sin-dato" id="kpi-res-cobertura">Sin dato</p>
-        <p class="detalle" id="kpi-res-cobertura-detalle">Necesita maestra calculable para el grupo</p>
-      </div>
-    </div>
-
-    <div class="bloque">
-      <h2>Gauges de riesgo</h2>
-      <p class="ayuda">Puntaje total y nivel de riesgo por dimensión y forma, con el baremo oficial de cada gauge en la leyenda. El nivel lo pone el dato; la app no lo recalcula.</p>
-      <div class="gauges-grid" id="gauges-res"></div>
-    </div>
 
     <div class="bloque" id="bloque-notas-res" hidden>
       <h2>Notas de la tabulación</h2>
       <ul class="notas" id="notas-res"></ul>
     </div>
 
-  </section>
+    <div class="res-top-grid">
+      <div class="res-filtros">
+        <div class="campo">
+          <label for="f-res-entidad">Empresa / Entidad</label>
+          <select id="f-res-entidad"><option value="">Todas</option></select>
+        </div>
+        <div class="campo">
+          <label for="f-res-dimension">Área / Dimensión</label>
+          <select id="f-res-dimension"><option value="">Sin tabulación</option></select>
+        </div>
+        <div class="campo">
+          <label for="f-res-grupo">Nombre área / Grupo</label>
+          <select id="f-res-grupo"><option value="">Sin grupos</option></select>
+        </div>
+        <div class="acciones-filtro">
+          <button class="boton" id="btn-res-aplicar" type="button">Actualizar</button>
+        </div>
+      </div>
 
-  <!-- --------------------------------------------------------- Mapa de riesgo -->
-  <section class="panel" id="panel-mapa" role="tabpanel" aria-labelledby="tab-mapa">
-    <div class="pendiente">
-      <h2>Mapa de riesgo</h2>
-      <p>Falta la matriz de grupos por dimensiones. Cada celda es color, sin números: el color es el nivel de riesgo del dato.</p>
+      <div class="res-kpis">
+        <div class="res-kpis-top">
+          <div class="tarjeta">
+            <p class="rotulo">Maestra</p>
+            <p class="valor sin-dato" id="kpi-res-muestra">—</p>
+          </div>
+          <div class="tarjeta">
+            <p class="rotulo">Inactivos</p>
+            <p class="valor sin-dato" id="kpi-res-inactivos">—</p>
+          </div>
+        </div>
+        <div class="res-kpis-sub">
+          <div class="tarjeta">
+            <p class="rotulo">Evaluados</p>
+            <p class="valor sin-dato" id="kpi-res-evaluados">—</p>
+          </div>
+          <div class="tarjeta">
+            <p class="rotulo">Forma A</p>
+            <p class="valor sin-dato" id="kpi-res-formaa">—</p>
+          </div>
+          <div class="tarjeta">
+            <p class="rotulo">Forma B</p>
+            <p class="valor sin-dato" id="kpi-res-formab">—</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="tarjeta res-cobertura-card">
+        <div id="gauge-cobertura-res" class="gauge-cobertura-wrap"></div>
+      </div>
     </div>
+
+    <div class="bloque">
+      <div class="mapa-cabecera">
+        <h2>Mapa de riesgo</h2>
+        <div class="campo mapa-filtro">
+          <label for="f-mapa-dimension">Agrupamiento</label>
+          <select id="f-mapa-dimension"><option value="">Sin tabulación</option></select>
+        </div>
+      </div>
+      <div class="mapa-leyenda" id="mapa-leyenda"></div>
+      <div class="tabla-scroll" id="mapa-contenedor"></div>
+    </div>
+
+    <div class="bloque" id="bloque-gauges-res">
+      <h2 class="titulo-bateria">BATERÍA DE RIESGO PSICOSOCIAL</h2>
+      <div class="gauges-grid" id="gauges-res"></div>
+    </div>
+
   </section>
 
   <!-- ------------------------------------------------- Pruebas adicionales -->
