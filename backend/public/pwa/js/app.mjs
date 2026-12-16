@@ -219,6 +219,26 @@ export function formatearPuntaje(valor) {
  * veredicto. Un 80 de relleno haría ver "bien" o "mal" una cobertura contra
  * un objetivo que nadie definió.
  */
+/**
+ * Aviso de alcance: que diga por que no hay datos.
+ *
+ * Sin clientes asignados, la app no muestra una tabla vacia sin explicación:
+ * dice que falta la asignación. Y si el CRM no se pudo consultar, dice eso.
+ */
+export function avisoDeAlcance(alcance) {
+  if (!alcance || typeof alcance !== 'object') return null;
+  const nits = Array.isArray(alcance.nits) ? alcance.nits : [];
+  if (nits.length > 0) return null;
+  if (alcance.error) {
+    return `No se pudo resolver tu alcance de cliente: ${alcance.error}`;
+  }
+  const sinCliente = Array.isArray(alcance.sin_cliente) ? alcance.sin_cliente : [];
+  if (sinCliente.length > 0) {
+    return 'Tu usuario tiene entidades en el CRM que no son clientes de este proceso: no hay datos que mostrar.';
+  }
+  return 'No tenés clientes asignados en el CRM: no hay datos que mostrar.';
+}
+
 export function umbralMeta(evaluacion) {
   if (!evaluacion || typeof evaluacion !== 'object') return null;
   const meta = evaluacion.meta;
@@ -299,6 +319,7 @@ function iniciar() {
     cargando: false,
     resultadosVm: null,
     cargandoResultados: false,
+    alcance: null,
   };
 
   const apiBase = () => resolverApiBase(
@@ -437,6 +458,23 @@ function iniciar() {
     }
     if (estado.filtros.dimension) partes.push(`grupo: ${estado.filtros.dimension}`);
     el.textContent = partes.join(' · ');
+  }
+
+  /** Quién soy y a qué clientes tengo acceso. Con 401, el login. */
+  async function cargarAlcance() {
+    try {
+      const me = await pedir('me');
+      estado.alcance = me.alcance || null;
+      const aviso = avisoDeAlcance(estado.alcance);
+      if (aviso) {
+        mostrarAviso(aviso, true);
+        return false;
+      }
+      return true;
+    } catch (error) {
+      // Sin SSO configurado, /api/me responde 200 con sso:false: no hay aviso.
+      return true;
+    }
   }
 
   async function cargarCobertura() {
@@ -1334,6 +1372,7 @@ function iniciar() {
 
   (async () => {
     try {
+      await cargarAlcance();
       await cargarEvaluaciones();
       estado.filtros = leerFiltros();
       await Promise.all([cargarCobertura(), cargarResultados()]);

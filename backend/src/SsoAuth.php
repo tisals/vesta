@@ -50,6 +50,12 @@ final class SsoAuth
         return trim((string)Entorno::leer('SSO_SHELL_URL', ''));
     }
 
+    /** Base del CRM: donde vive el endpoint de permisos por app. */
+    public static function crmUrl(): string
+    {
+        return rtrim(trim((string)Entorno::leer('CRM_BASE_URL', '')), '/');
+    }
+
     public static function estaHabilitado(): bool
     {
         return self::baseUrl() !== '' && self::appSlug() !== '';
@@ -125,6 +131,50 @@ final class SsoAuth
     }
 
     /**
+     * NITs de los clientes que el usuario puede ver.
+     *
+     * null = sin filtro (el SSO está apagado: desarrollo local). Una lista
+     * vacía = el usuario no tiene ningún cliente: fail closed.
+     *
+     * @return array<int,string>|null
+     */
+    public static function permitidos(): ?array
+    {
+        if (!self::exigirSesionActiva()) {
+            return null;
+        }
+        self::asegurarSesion();
+        $alcance = $_SESSION[self::CLAVE_SESION]['alcance'] ?? [];
+        $nits = is_array($alcance['nits'] ?? null) ? $alcance['nits'] : [];
+        return array_values($nits);
+    }
+
+    /**
+     * El alcance completo, para poder reportarlo: a qué clientes tiene
+     * acceso, cuáles no se pudieron emparejar y por qué.
+     *
+     * @return array{nits:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>, error:?string}
+     */
+    public static function alcance(): array
+    {
+        $vacio = ['nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'error' => null];
+        if (!self::exigirSesionActiva()) {
+            return $vacio;
+        }
+        self::asegurarSesion();
+        $alcance = $_SESSION[self::CLAVE_SESION]['alcance'] ?? [];
+        if (!is_array($alcance)) {
+            return $vacio;
+        }
+        return [
+            'nits' => is_array($alcance['nits'] ?? null) ? $alcance['nits'] : [],
+            'sin_cliente' => is_array($alcance['sin_cliente'] ?? null) ? $alcance['sin_cliente'] : [],
+            'sin_crm' => is_array($alcance['sin_crm'] ?? null) ? $alcance['sin_crm'] : [],
+            'error' => isset($alcance['error']) ? (string)$alcance['error'] : null,
+        ];
+    }
+
+    /**
      * La identidad o una excepción con la URL de reingreso.
      *
      * @return array{usuario:array<string,mixed>, tenants:array<int,string>, permisos:array<int,string>}
@@ -145,15 +195,26 @@ final class SsoAuth
      * @param array<string,mixed> $usuario
      * @param array<int,string> $tenants
      * @param array<int,string> $permisos
+     * @param array{nits?:array<int,string>, sin_cliente?:array<int,string>, sin_crm?:array<int,string>, error?:?string} $alcance
      */
-    public static function guardarIdentidad(array $usuario, array $tenants, array $permisos): void
-    {
+    public static function guardarIdentidad(
+        array $usuario,
+        array $tenants,
+        array $permisos,
+        array $alcance = []
+    ): void {
         self::asegurarSesion();
         session_regenerate_id(true);
         $_SESSION[self::CLAVE_SESION] = [
             'usuario' => $usuario,
             self::TENANT_SESION => array_values($tenants),
             self::PERMISOS_SESION => array_values($permisos),
+            'alcance' => [
+                'nits' => array_values($alcance['nits'] ?? []),
+                'sin_cliente' => array_values($alcance['sin_cliente'] ?? []),
+                'sin_crm' => array_values($alcance['sin_crm'] ?? []),
+                'error' => $alcance['error'] ?? null,
+            ],
         ];
     }
 
@@ -173,13 +234,16 @@ final class SsoAuth
      * URL para reingresar: el shell del hub con `lanzar` y `return_to`.
      *
      * El `return_to` solo puede ser un camino interno: un "//evil.com" o un
-     * "https://..."Absolute son un redirect abierto.
+     * "https://..." son un redirect abierto.
+     *
+     * Si el shell del hub no está configurado, devuelve '': el módulo no sabe
+     * a dónde mandar al usuario, y mandar "/..." sería un loop.
      */
     public static function loginUrl(string $retorno = '/'): string
     {
         $shell = self::shellUrl();
         if ($shell === '') {
-            return '/';
+            return '';
         }
 
         $retorno = self::retornoSeguro($retorno);

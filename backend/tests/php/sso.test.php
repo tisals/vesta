@@ -35,7 +35,10 @@ function httpFalso(array $respuestas, array &$registro = []): callable
     return static function (string $metodo, string $url, array $cabeceras, ?string $cuerpo) use ($respuestas, &$registro): ?array {
         $registro[] = ['metodo' => $metodo, 'url' => $url, 'cabeceras' => $cabeceras, 'cuerpo' => $cuerpo];
         $ruta = parse_url($url, PHP_URL_PATH) ?? $url;
-        return $respuestas[$ruta] ?? null;
+        $respuesta = $respuestas[$ruta] ?? null;
+        return $respuesta === null
+            ? null
+            : ['estado' => $respuesta[0], 'cuerpo' => $respuesta[1]];
     };
 }
 
@@ -100,7 +103,7 @@ Prueba::grupo('reintentos');
 $llamadas = 0;
 $broker5xx = new SsoBroker('https://mercurio.test', 'asistencia', null, static function () use (&$llamadas): array {
     $llamadas++;
-    return [503, (string)json_encode(['success' => false, 'error' => 'SSO_DISABLED'])];
+    return ['estado' => 503, 'cuerpo' => (string)json_encode(['success' => false, 'error' => 'SSO_DISABLED'])];
 });
 $broker5xx->intercambiarCode('code');
 Prueba::igual(3, $llamadas, 'un 5xx se reintenta (1 + 2 reintentos)');
@@ -108,7 +111,7 @@ Prueba::igual(3, $llamadas, 'un 5xx se reintenta (1 + 2 reintentos)');
 $llamadas401 = 0;
 $broker4xx = new SsoBroker('https://mercurio.test', 'asistencia', null, static function () use (&$llamadas401): array {
     $llamadas401++;
-    return [401, '{}'];
+    return ['estado' => 401, 'cuerpo' => '{}'];
 });
 $broker4xx->intercambiarCode('code');
 Prueba::igual(1, $llamadas401, 'un 4xx NO se reintenta');

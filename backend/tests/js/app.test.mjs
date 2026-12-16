@@ -23,6 +23,7 @@ import {
   evaluacionPorDefecto,
   umbralMeta,
   faltantesDe,
+  avisoDeAlcance,
   claveCache,
   debePurgar,
   etiquetaCiudad,
@@ -265,4 +266,21 @@ test('los faltantes son "Sin dato" cuando falta un número, no cero', () => {
   assert.equal(faltantesDe(null, 60), null, 'sin maestra no hay faltantes calculables');
   assert.equal(faltantesDe(100, null), null, 'sin asistentes tampoco');
   assert.equal(faltantesDe(60, 100), 0, 'nunca negativo');
+});
+
+test('sin clientes asignados la app lo dice, en vez de mostrar tablas vacías', () => {
+  assert.equal(avisoDeAlcance({ nits: ['860035827'] }), null, 'con clientes no hay aviso');
+  assert.equal(avisoDeAlcance(null), null, 'sin SSO configurado no hay aviso');
+  assert.match(
+    String(avisoDeAlcance({ nits: [], sin_cliente: [], sin_crm: [], error: null })),
+    /No tenés clientes asignados/,
+  );
+  assert.match(
+    String(avisoDeAlcance({ nits: [], sin_cliente: ['111'], sin_crm: [], error: null })),
+    /entidades en el CRM que no son clientes/,
+  );
+  assert.match(
+    String(avisoDeAlcance({ nits: [], sin_cliente: [], sin_crm: [], error: 'el CRM no respondió' })),
+    /No se pudo resolver tu alcance/,
+  );
 });

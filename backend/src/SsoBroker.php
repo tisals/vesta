@@ -75,10 +75,13 @@ final class SsoBroker
         $datos = json_decode($crudo, true);
         $token = is_array($datos) ? ($datos['data']['access_token'] ?? null) : null;
         $token = is_string($token) && $token !== '' ? $token : null;
+        /* El sanctum_token es lo que permite preguntar al CRM por los permisos. */
+        $sanctum = is_array($datos) ? ($datos['data']['sanctum_token'] ?? null) : null;
+        $sanctum = is_string($sanctum) && $sanctum !== '' ? $sanctum : null;
 
         /* 5xx con token: el broker emitió el token y falló después. */
         if ($estado >= 500 && $token !== null) {
-            return $this->respuestaExitosa($estado, $token, $jwtSecreto);
+            return $this->respuestaExitosa($estado, $token, $sanctum, $jwtSecreto);
         }
 
         if ($estado === 401) {
@@ -95,7 +98,7 @@ final class SsoBroker
             return self::fallo(502, 'SSO_TOKEN_MISSING', 'El servicio de inicio de sesión no devolvió un token.');
         }
 
-        return $this->respuestaExitosa($estado, $token, $jwtSecreto);
+        return $this->respuestaExitosa($estado, $token, $sanctum, $jwtSecreto);
     }
 
     /**
@@ -147,7 +150,7 @@ final class SsoBroker
      * @return array{ok:bool, estado:int, token:?string, claims:array<string,mixed>,
      *               identidad:?array, error:?string, codigo:string}
      */
-    private function respuestaExitosa(int $estado, string $token, ?string $jwtSecreto): array
+    private function respuestaExitosa(int $estado, string $token, ?string $sanctum, ?string $jwtSecreto): array
     {
         if ($jwtSecreto !== null && $jwtSecreto !== '') {
             $verificacion = SsoToken::verificar($token, $jwtSecreto, $this->appSlug);
@@ -158,6 +161,7 @@ final class SsoBroker
                 'ok' => true,
                 'estado' => $estado,
                 'token' => $token,
+                'sanctum_token' => $sanctum,
                 'claims' => $verificacion['claims'],
                 'identidad' => null,
                 'error' => null,
@@ -169,6 +173,7 @@ final class SsoBroker
             'ok' => true,
             'estado' => $estado,
             'token' => $token,
+            'sanctum_token' => $sanctum,
             'claims' => [],
             'identidad' => null,
             'error' => null,
@@ -186,6 +191,7 @@ final class SsoBroker
             'ok' => false,
             'estado' => $estado,
             'token' => null,
+            'sanctum_token' => null,
             'claims' => [],
             'identidad' => null,
             'error' => $mensaje,
@@ -207,7 +213,8 @@ final class SsoBroker
             if ($respuesta === null) {
                 return null;
             }
-            [$estado, $cuerpoRespuesta] = $respuesta;
+            $estado = $respuesta['estado'];
+            $cuerpoRespuesta = $respuesta['cuerpo'];
 
             if ($estado >= 500 && $intento < self::REINTENTOS) {
                 $intento++;

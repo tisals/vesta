@@ -24,8 +24,21 @@ final class EvaluacionesService
      * @return array<int, array{id:string, medicion:string, entidad:string, anno:string,
      *                          descripcion:string, estado:string, padron:int, activos:int, asistentes:int}>
      */
-    public function listar(): array
+    /**
+     * @param array<int,string>|null $permitidos NITs de los clientes que el
+     *        usuario puede ver (del CRM). null = sin filtro (SSO apagado).
+     * @return array<int, array<string, mixed>>
+     */
+    public function listar(?array $permitidos = null): array
     {
+        $permitidosNorm = [];
+        foreach (($permitidos ?? []) as $nit) {
+            $clave = Alcance::nitNormalizado((string)$nit);
+            if ($clave !== '') {
+                $permitidosNorm[$clave] = true;
+            }
+        }
+
         ['conteo' => $porEvaluacion, 'activos' => $activosPorEvaluacion] = $this->agregarEmpleados();
         $asistentes = $this->contarAsistentes($activosPorEvaluacion);
 
@@ -37,6 +50,13 @@ final class EvaluacionesService
             $id = $this->campo($fila, $idx, 'id');
             if ($id === '') {
                 continue;
+            }
+            if ($permitidos !== null) {
+                /* Fuera del alcance del usuario: ni se cuenta ni se muestra. */
+                $clave = Alcance::nitNormalizado($this->campo($fila, $idx, 'id_company'));
+                if ($clave === '' || !isset($permitidosNorm[$clave])) {
+                    continue;
+                }
             }
             $conteo = $porEvaluacion[$id] ?? ['padron' => 0, 'activos' => 0, 'entidad' => ''];
             $evaluaciones[] = [
