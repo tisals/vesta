@@ -123,4 +123,45 @@ $sinId = new EvaluacionesService(conexionEval(
 ));
 Prueba::igual(0, count($sinId->listar()), 'una evaluación sin id no se ofrece para elegir');
 
+Prueba::grupo('el filtro por cliente (alcance)');
+
+/*
+ * El alcance viene del CRM: los NITs que el usuario tiene. Acá se prueba que
+ * la lista de evaluaciones se recorta a los clientes permitidos, y que sin
+ * lista (SSO apagado) no se recorta nada.
+ */
+$conClientes = new EvaluacionesService(new ConexionEnMemoria([
+    'Evaluaciones' => [
+        'encabezado' => ['id', 'Medicion', 'id_company', 'anno', 'descripcion', 'Estado', 'Meta'],
+        'filas' => [
+            ['EV-A', 'BRP', '860035827', '2026', 'AvVillas', '7', '0.8'],
+            ['EV-B', 'BRP', '830057687', '2025', 'ATECNO', '7', ''],
+        ],
+    ],
+    'Empleados' => [
+        'encabezado' => ['id', 'Estado', 'Entidad', 'Area_1'],
+        'filas' => [],
+    ],
+    'Asistencias' => [
+        'encabezado' => ['id', 'Id_empleado', 'datetime', 'forma_aplicada', 'estado'],
+        'filas' => [],
+    ],
+]));
+
+$filtradas = $conClientes->listar(['860035827']);
+Prueba::igual(1, count($filtradas), 'solo la evaluación del cliente permitido');
+Prueba::igual('EV-A', $filtradas[0]['id'] ?? null, 'y es la del NIT permitido');
+
+$dosClientes = $conClientes->listar(['860035827', '830057687']);
+Prueba::igual(2, count($dosClientes), 'con dos clientes permitidos, salen las dos evaluaciones');
+
+$variante = $conClientes->listar(['901940570']);
+Prueba::igual(0, count($variante), 'un NIT que no es de esta evaluación no abre nada');
+
+$sinAlcance = $conClientes->listar([]);
+Prueba::igual(0, count($sinAlcance), 'allowlist vacía: no se ve ninguna evaluación');
+
+$sinFiltro = $conClientes->listar(null);
+Prueba::igual(2, count($sinFiltro), 'sin filtro (SSO apagado) salen todas');
+
 Prueba::cerrar();

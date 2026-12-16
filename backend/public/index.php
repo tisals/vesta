@@ -72,9 +72,40 @@ $exigirSesion = static function () use ($json): bool {
         App\SsoAuth::exigirIdentidad();
         return true;
     } catch (App\SsoNoAutenticado $e) {
-        $json(['ok' => false, 'error' => 'No autenticado.', 'loginUrl' => $e->loginUrl()], 401);
+        $loginUrl = $e->loginUrl();
+        $json([
+            'ok' => false,
+            'error' => $loginUrl === ''
+                ? 'No autenticado, y este servidor no tiene configurado el shell del hub para reingresar (SSO_SHELL_URL).'
+                : 'No autenticado.',
+            'loginUrl' => $loginUrl,
+        ], 401);
         return false;
     }
+};
+
+/**
+ * ¿Esta evaluacion esta dentro del alcance de cliente del usuario?
+ *
+ * Con el SSO apagado no hay filtro (desarrollo local). Con el SSO prendido, la
+ * evaluacion tiene que pertenecer a uno de los clientes del usuario: si no,
+ * 403 con el detalle del alcance (que clientes ve, cuales no se pudieron
+ * emparejar y por que).
+ */
+$enAlcance = static function (App\ConnectionLayer $conexion, string $evaluacion) use ($json): bool {
+    $permitidos = App\SsoAuth::permitidos();
+    if ($permitidos === null) {
+        return true;
+    }
+    if (App\Alcance::puedeVer($conexion, $evaluacion, $permitidos)) {
+        return true;
+    }
+    $json([
+        'ok' => false,
+        'error' => 'Esta evaluacion no esta dentro de tu alcance de cliente.',
+        'alcance' => App\SsoAuth::alcance(),
+    ], 403);
+    return false;
 };
 
 /** Envuelve un handler para que exija sesion antes de correrlo. */
@@ -120,14 +151,18 @@ $router->get('/api/evaluaciones', $protegido(function () use ($capa, $json): voi
     try {
         $conexion = $capa();
         $servicio = new App\EvaluacionesService($conexion);
-        $json(['ok' => true, 'fuente' => $conexion->nombre(), 'evaluaciones' => $servicio->listar()]);
+        $json([
+            'ok' => true,
+            'fuente' => $conexion->nombre(),
+            'evaluaciones' => $servicio->listar(App\SsoAuth::permitidos()),
+        ]);
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
 }));
 
 /** Cobertura y asistencia de una evaluación, con sus filtros. */
-$router->get('/api/cobertura', $protegido(function () use ($capa, $json): void {
+$router->get('/api/cobertura', $protegido(function () use ($capa, $json, $enAlcance): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
     if ($evaluacion === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
@@ -145,6 +180,9 @@ $router->get('/api/cobertura', $protegido(function () use ($capa, $json): void {
     }
     try {
         $conexion = $capa();
+        if (!$enAlcance($conexion, $evaluacion)) {
+            return;
+        }
         $servicio = new App\CoverageService($conexion);
         $payload = $servicio->calcular($evaluacion, $filtros);
         $json(['ok' => true, 'fuente' => $conexion->nombre()] + $payload);
@@ -200,7 +238,30 @@ $router->get('/sso/callback', function () use ($json): void {
             return;
         }
 
-        App\SsoAuth::guardarIdentidad($identidad['usuario'], $identidad['tenants'], $identidad['permisos']);
+        /*
+         * Alcance por cliente: los NITs de las entidades del usuario (del CRM)
+         * se cruzan con el registro de clientes (pestaña Empresas de la hoja).
+         * Lo que no empareja se guarda para reportarlo, no se descarta.
+         */
+        $alcance = ['nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'error' => null];
+        $sanctum = (string)($canje['sanctum_token'] ?? '');
+        if ($sanctum === '' || App\SsoAuth::crmUrl() === '') {
+            $alcance['error'] = $sanctum === ''
+                ? 'el canje no devolvió un sanctum_token para preguntar al CRM por el alcance'
+                : 'falta CRM_BASE_URL: no se puede resolver el alcance por cliente';
+        } else {
+            $crm = new App\CrmCliente(App\SsoAuth::crmUrl(), App\SsoAuth::appSlug());
+            $permisos = $crm->permisosDeApp($sanctum);
+            $alcance = App\Alcance::resolver($capa(), $permisos['nits']);
+            $alcance['error'] = $permisos['error'];
+        }
+
+        App\SsoAuth::guardarIdentidad(
+            $identidad['usuario'],
+            $identidad['tenants'],
+            $identidad['permisos'],
+            $alcance
+        );
         header('Location: ' . $retorno);
     } catch (Throwable $e) {
         error_log('asistencia/sso: ' . $e->getMessage());
@@ -216,10 +277,22 @@ $router->get('/api/me', function () use ($json): void {
     }
     $identidad = App\SsoAuth::identidad();
     if ($identidad === null) {
-        $json(['ok' => false, 'error' => 'No autenticado.', 'loginUrl' => App\SsoAuth::loginUrl('/pwa/')], 401);
+        $loginUrl = App\SsoAuth::loginUrl('/pwa/');
+        $json([
+            'ok' => false,
+            'error' => $loginUrl === ''
+                ? 'No autenticado, y este servidor no tiene configurado el shell del hub para reingresar (SSO_SHELL_URL).'
+                : 'No autenticado.',
+            'loginUrl' => $loginUrl,
+        ], 401);
         return;
     }
-    $json(['ok' => true, 'sso' => true, 'identidad' => $identidad]);
+    $json([
+        'ok' => true,
+        'sso' => true,
+        'identidad' => $identidad,
+        'alcance' => App\SsoAuth::alcance(),
+    ]);
 });
 
 /** Cierre de sesión: se olvida la identidad y se vuelve al shell del hub. */
@@ -229,7 +302,7 @@ $router->get('/sso/logout', function (): void {
 });
 
 /** Exportación CSV de empleados activos sin asistencia registrada. */
-$router->get('/api/faltantes', $protegido(function () use ($capa, $json): void {
+$router->get('/api/faltantes', $protegido(function () use ($capa, $json, $enAlcance): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
     if ($evaluacion === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
@@ -247,6 +320,9 @@ $router->get('/api/faltantes', $protegido(function () use ($capa, $json): void {
     }
     try {
         $conexion = $capa();
+        if (!$enAlcance($conexion, $evaluacion)) {
+            return;
+        }
         $servicio = new App\CoverageService($conexion);
         $csv = $servicio->faltantesCsv($evaluacion, $filtros);
         header('Content-Type: text/csv; charset=utf-8');
@@ -258,7 +334,7 @@ $router->get('/api/faltantes', $protegido(function () use ($capa, $json): void {
 }));
 
 /** Resultados BRP (gauges) de la tabulación vigente, por dimensión y grupo. */
-$router->get('/api/resultados', $protegido(function () use ($capa, $json): void {
+$router->get('/api/resultados', $protegido(function () use ($capa, $json, $enAlcance): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
     if ($evaluacion === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
@@ -269,6 +345,9 @@ $router->get('/api/resultados', $protegido(function () use ($capa, $json): void 
     $entidad = trim((string)($_GET['entidad'] ?? ''));
     try {
         $conexion = $capa();
+        if (!$enAlcance($conexion, $evaluacion)) {
+            return;
+        }
         $servicio = new App\ResultadosService($conexion);
         $payload = $servicio->consultar(
             $evaluacion,
