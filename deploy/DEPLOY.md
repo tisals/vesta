@@ -1,4 +1,4 @@
-# Publicar Vesta (microapp de asistencia BRP) en un hosting con PHP
+﻿# Publicar Vesta (microapp de asistencia BRP) en un hosting con PHP
 
 Vesta es una **microapp desacoplada**: su propio document root en
 `vesta.tecnoinnsoft.com`, sin WordPress y sin integracion con el CMS. El
@@ -13,24 +13,26 @@ el code contra Mercury.
 ## 1. Que hay en el bundle
 
 ```
-vesta-cloud/
-  DEPLOY.md                 <- este runbook
-  env.production.example    <- plantilla del .env (copia de la de app/)
-  public_html/              <- EL DOCUMENT ROOT del subdominio
+vesta/                      <- la "home" de la microapp (subir esto al hosting)
+  public/              <- EL DOCUMENT ROOT del subdominio
     index.php               <- front controller (router de la app)
     .htaccess               <- front controller + SW sin cache
     index.html  css/  js/  pwa/
-  app/                      <- UN NIVEL POR ENCIMA del document root
-    src/                    <- codigo de la app
-    vendor/                 <- dependencias de produccion (composer --no-dev)
-    env.production.example
-    secrets/README.md       <- donde van las credenciales de Google
-    storage/logs/  storage/cache/
+  src/                      <- codigo de la app
+  vendor/                   <- dependencias de produccion (composer --no-dev)
+  composer.json  composer.lock
+  env.production.example    <- plantilla del .env
+  secrets/README.md         <- donde van las credenciales de Google
+  storage/logs/  storage/cache/
+DEPLOY.md                   <- este runbook
+env.production.example      <- copia de la plantilla, para tenerla a mano
 ```
 
-Por que el runtime va **arriba** del document root: `public/index.php` resuelve
-`vendor/`, `src/`, `secrets/` y el `.env` con `dirname(__DIR__)`. Si el `.env`
-queda dentro del document root, queda expuesto por web.
+Por que el runtime va **al lado** del document root y no dentro: `public/index.php`
+resuelve `vendor/`, `src/`, `secrets/` y el `.env` con `dirname(__DIR__)` â€” un
+nivel por encima del archivo. Como el archivo vive en el document root, el
+runtime tiene que ser su **hermano** (`vesta/src`, `vesta/vendor`, `vesta/.env`).
+Si el `.env` quedara dentro del document root, quedaria expuesto por web.
 
 ## 2. Requisitos del hosting
 
@@ -53,28 +55,29 @@ queda dentro del document root, queda expuesto por web.
    Sale `deploy/dist/vesta-cloud-<timestamp>.zip` con `vendor/` de produccion.
 
 2. Subir el zip por FTP/SFTP al home del usuario y descomprimirlo (File Manager
-   del panel o `unzip`). Queda `~/vesta-cloud/`.
+   del panel o `unzip`). Queda `~/vesta/`.
 
 3. En el panel, crear el subdominio `vesta` y apuntar su **document root** a
-   `~/vesta-cloud/public_html`. Si el panel no deja cambiar el document root
-   del subdominio, mover el contenido:
+   `~/vesta/public`. Si el panel no deja cambiar el document root del
+   subdominio, mover el contenido a mano:
 
    ```bash
    mkdir -p ~/vesta
-   mv ~/vesta-cloud/public_html ~/vesta/public_html
-   mv ~/vesta-cloud/app          ~/vesta/app
+   mv ~/vesta-cloud/vesta/public ~/vesta/public
+   mv ~/vesta-cloud/vesta/src ~/vesta/src
+   mv ~/vesta-cloud/vesta/vendor ~/vesta/vendor
+   mv ~/vesta-cloud/vesta/composer.* ~/vesta/
    ```
-
-   y apuntar el subdominio a `~/vesta/public_html`.
 
 4. **No instalar WordPress en ese document root.** Es el de la microapp.
 
 ## 4. Configuracion
 
-1. Crear el `.env` (NO se sube en el bundle: vive fuera del document root):
+1. Crear el `.env` (NO se sube en el bundle: vive al lado del document root,
+   nunca dentro):
 
    ```bash
-   cp ~/vesta/app/env.production.example ~/vesta/app/.env
+   cp ~/vesta/env.production.example ~/vesta/.env
    ```
 
 2. Completar como minimo:
@@ -88,22 +91,22 @@ queda dentro del document root, queda expuesto por web.
    | `SSO_REQUIRED` | `1` | fail closed |
    | `CRM_BASE_URL` | `https://crm.tecnoinnsoft.com` | alcance por cliente (NITs) |
 
-   Opcionales: `SSO_APP_SECRET` (el secreto por app del broker, ver §6),
+   Opcionales: `SSO_APP_SECRET` (el secreto por app del broker, ver Â§6),
    `GOOGLE_SHEET_*` + `OAUTH_REDIRECT_URI`, `ASISTENCIA_CAPA` (`sheet` o `mysql`).
 
-3. Subir las credenciales de Google a `~/vesta/app/secrets/` (`oauth-client.json`
+3. Subir las credenciales de Google a `~/vesta/secrets/` (`oauth-client.json`
    o `service-account.json`).
 
 4. Permisos:
 
    ```bash
-   chmod 750 ~/vesta/app/.env
-   chmod 770 ~/vesta/app/storage/logs ~/vesta/app/storage/cache
-   chmod 600 ~/vesta/app/secrets/*.json
+   chmod 750 ~/vesta/.env
+   chmod 770 ~/vesta/storage/logs ~/vesta/storage/cache
+   chmod 600 ~/vesta/secrets/*.json
    ```
 
-   Los logs de PHP van a `~/vesta/app/storage/logs/php_error.log` (`index.php`
-   los escribe ahi). Si no es escribible, la app responde 500 en cada error.
+   Los logs de PHP van a `~/vesta/storage/logs/php_error.log` (`index.php` los
+   escribe ahi). Si no es escribible, la app responde 500 en cada error.
 
 ## 5. Checks despues de subir
 
@@ -147,7 +150,7 @@ Si dice *"falta el secreto del broker"*: `SSO_JWT_SECRET` no coincide con
 
 ## 7. Rollback
 
-La app es independiente del CMS: se baja el `public_html` del subdominio y se
+La app es independiente del CMS: se baja el `public` del subdominio y se
 restaura el backup anterior. El hub no necesita cambios (el destino vive en
 minerva: `apps.launch_url` de la fila `vesta`). Si hay que cambiar el
 destino, se cambia **esa fila** y se regenera el manifiesto del hub

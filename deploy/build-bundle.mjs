@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 // deploy/build-bundle.mjs
 //
 // Arma el bundle de despliegue de la microapp Vesta (la app de asistencia
@@ -7,20 +7,27 @@
 //
 // Que produce (un zip listo para subir):
 //
-//   vesta-cloud/
-//     DEPLOY.md                 <- el runbook (subida, permisos, checks)
-//     env.production.example    <- plantilla del .env
-//     public_html/              <- el DOCUMENT ROOT del subdominio
-//       index.php               <- front controller (router de la app)
-//       .htaccess               <- reglas de front controller + SW sin cache
+//   vesta/                        <- la "home" de la microapp
+//     public/                     <- el DOCUMENT ROOT del subdominio
+//       index.php                 <- front controller (router de la app)
+//       .htaccess                 <- reglas de front controller + SW sin cache
 //       index.html  css/ js/ pwa/
-//     app/                      <- UN NIVEL POR ENCIMA del document root
-//       src/                    <- el codigo de la app
-//       vendor/                 <- dependencias de produccion (--no-dev)
-//       env.production.example  <- la plantilla del .env
-//       secrets/README.md       <- donde van las credenciales de Google
-//       storage/logs/  storage/cache/
+//     src/                        <- el codigo de la app
+//     vendor/                     <- dependencias de produccion (--no-dev)
+//     composer.json  composer.lock
+//     env.production.example      <- la plantilla del .env
+//     secrets/README.md           <- donde van las credenciales de Google
+//     storage/logs/  storage/cache/
+//   DEPLOY.md                     <- el runbook (subida, permisos, checks)
 //
+// OJO con la estructura: el codigo resuelve el runtime con `dirname(__DIR__)`
+// (un nivel por encima del archivo) y la pagina con `__DIR__/../public/...`.
+// Por eso el directorio del document root se llama `public` (igual que en el
+// repo) y el runtime (src/, vendor/, .env) es su HERMANO:
+//   - vesta/public/index.php  ->  vendor/autoload.php en vesta/vendor
+//   - vesta/public/index.php  ->  vesta/public/index.html
+// Si el document root se llamara `public_html`, la pagina del `/` no se
+// encontraria.
 // Uso:
 //
 //   node deploy/build-bundle.mjs [--out <dir>] [--no-zip]
@@ -97,30 +104,31 @@ function dirSizeMB(target) {
 console.log('Armando el bundle de Vesta...\n');
 
 fs.rmSync(INPUT, { recursive: true, force: true });
-fs.mkdirSync(path.join(INPUT, 'public_html'), { recursive: true });
-fs.mkdirSync(path.join(INPUT, 'app'), { recursive: true });
+const HOME = path.join(INPUT, 'vesta');
+fs.mkdirSync(path.join(HOME, 'public'), { recursive: true });
 
 // 1. El document root: el front controller y el bundle estatico de la PWA.
-copyDir(path.join(BACKEND, 'public'), path.join(INPUT, 'public_html'));
-copyFile(path.join(DEPLOY_DIR, 'public', '.htaccess'), path.join(INPUT, 'public_html', '.htaccess'));
+copyDir(path.join(BACKEND, 'public'), path.join(HOME, 'public'));
+copyFile(path.join(DEPLOY_DIR, 'public', '.htaccess'), path.join(HOME, 'public', '.htaccess'));
 console.log('  [1/4] document root (index.php + PWA + .htaccess)');
 
-// 2. El runtime, un nivel por encima del document root.
-copyDir(path.join(BACKEND, 'src'), path.join(INPUT, 'app', 'src'));
-copyFile(path.join(BACKEND, 'composer.json'), path.join(INPUT, 'app', 'composer.json'));
+// 2. El runtime, hermano del document root (index.php lo resuelve con
+//    dirname(__DIR__)).
+copyDir(path.join(BACKEND, 'src'), path.join(HOME, 'src'));
+copyFile(path.join(BACKEND, 'composer.json'), path.join(HOME, 'composer.json'));
 if (fs.existsSync(path.join(BACKEND, 'composer.lock'))) {
-  copyFile(path.join(BACKEND, 'composer.lock'), path.join(INPUT, 'app', 'composer.lock'));
+  copyFile(path.join(BACKEND, 'composer.lock'), path.join(HOME, 'composer.lock'));
 }
 console.log('  [2/4] codigo de la app (src/ + composer.*)');
 
 // 3. La configuracion y los directorios que el servidor tiene que escribir.
-copyFile(path.join(DEPLOY_DIR, 'env.production.example'), path.join(INPUT, 'app', 'env.production.example'));
+copyFile(path.join(DEPLOY_DIR, 'env.production.example'), path.join(HOME, 'env.production.example'));
 copyFile(path.join(DEPLOY_DIR, 'env.production.example'), path.join(INPUT, 'env.production.example'));
-copyFile(path.join(DEPLOY_DIR, 'secrets-README.md'), path.join(INPUT, 'app', 'secrets', 'README.md'));
-fs.mkdirSync(path.join(INPUT, 'app', 'storage', 'logs'), { recursive: true });
-fs.mkdirSync(path.join(INPUT, 'app', 'storage', 'cache'), { recursive: true });
-fs.writeFileSync(path.join(INPUT, 'app', 'storage', 'logs', '.gitkeep'), '');
-fs.writeFileSync(path.join(INPUT, 'app', 'storage', 'cache', '.gitkeep'), '');
+copyFile(path.join(DEPLOY_DIR, 'secrets-README.md'), path.join(HOME, 'secrets', 'README.md'));
+fs.mkdirSync(path.join(HOME, 'storage', 'logs'), { recursive: true });
+fs.mkdirSync(path.join(HOME, 'storage', 'cache'), { recursive: true });
+fs.writeFileSync(path.join(HOME, 'storage', 'logs', '.gitkeep'), '');
+fs.writeFileSync(path.join(HOME, 'storage', 'cache', '.gitkeep'), '');
 copyFile(path.join(DEPLOY_DIR, 'DEPLOY.md'), path.join(INPUT, 'DEPLOY.md'));
 console.log('  [3/4] .env de ejemplo + secrets/ + storage/ + runbook');
 
@@ -141,7 +149,7 @@ const shell = [
   'set -e',
   'mkdir -p /work',
   'cp -a /in/. /work/',
-  'cd /work/app',
+  'cd /work/vesta',
   'composer install --no-dev --optimize-autoloader --no-interaction --no-progress --no-scripts',
   'cd /work',
   `php /tools/make-zip.php /out/${zipName} /work`,
