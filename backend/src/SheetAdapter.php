@@ -111,6 +111,11 @@ final class SheetAdapter implements ConnectionLayer
         if ($celda === null || is_array($celda) || is_object($celda)) {
             return '';
         }
-        return (string)$celda;
+        /*
+         * La hoja guarda parte del texto doble-codificado ("DirecciÃ³n"). Se
+         * repara acá, en el único lugar por donde pasa toda celda, para que
+         * ni los filtros ni las comparaciones de grupo repitan el problema.
+         */
+        return Codificacion::reparar((string)$celda);
     }
 }
