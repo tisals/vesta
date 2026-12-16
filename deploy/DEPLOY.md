@@ -1,0 +1,154 @@
+# Publicar Vesta (microapp de asistencia BRP) en un hosting con PHP
+
+Vesta es una **microapp desacoplada**: su propio document root en
+`vesta.tecnoinnsoft.com`, sin WordPress y sin integracion con el CMS. El
+hosting solo aporta PHP (Apache/LiteSpeed) y el certificado TLS.
+
+El hub (Janus) la abre por SSO: `GET /api/v1/sso/launch?app=vesta` responde
+`302` a `https://vesta.tecnoinnsoft.com/sso/callback?code=...` y la app canjea
+el code contra Mercury.
+
+---
+
+## 1. Que hay en el bundle
+
+```
+vesta-cloud/
+  DEPLOY.md                 <- este runbook
+  env.production.example    <- plantilla del .env (copia de la de app/)
+  public_html/              <- EL DOCUMENT ROOT del subdominio
+    index.php               <- front controller (router de la app)
+    .htaccess               <- front controller + SW sin cache
+    index.html  css/  js/  pwa/
+  app/                      <- UN NIVEL POR ENCIMA del document root
+    src/                    <- codigo de la app
+    vendor/                 <- dependencias de produccion (composer --no-dev)
+    env.production.example
+    secrets/README.md       <- donde van las credenciales de Google
+    storage/logs/  storage/cache/
+```
+
+Por que el runtime va **arriba** del document root: `public/index.php` resuelve
+`vendor/`, `src/`, `secrets/` y el `.env` con `dirname(__DIR__)`. Si el `.env`
+queda dentro del document root, queda expuesto por web.
+
+## 2. Requisitos del hosting
+
+| Requisito | Valor | Nota |
+|---|---|---|
+| PHP | **8.1 o superior** (8.2/8.3 recomendado) | el selector de PHP del panel |
+| Extensiones | `json`, `curl`, `mbstring`, `openssl`, `pdo_mysql` (si `ASISTENCIA_CAPA=mysql`), `zip` | `google/apiclient` pide `curl` |
+| `mod_rewrite` | activo | sin el, el `.htaccess` no enruta y `/sso/callback` da 404 |
+| SSL | Let's Encrypt para `vesta.tecnoinnsoft.com` | sin TLS, el SSO del hub no puede abrir la app |
+| `.htaccess` | permitido | en nginx puro las reglas van en el panel, no en el archivo |
+
+## 3. Subida
+
+1. Generar el bundle (desde el repo de la app):
+
+   ```bash
+   node deploy/build-bundle.mjs
+   ```
+
+   Sale `deploy/dist/vesta-cloud-<timestamp>.zip` con `vendor/` de produccion.
+
+2. Subir el zip por FTP/SFTP al home del usuario y descomprimirlo (File Manager
+   del panel o `unzip`). Queda `~/vesta-cloud/`.
+
+3. En el panel, crear el subdominio `vesta` y apuntar su **document root** a
+   `~/vesta-cloud/public_html`. Si el panel no deja cambiar el document root
+   del subdominio, mover el contenido:
+
+   ```bash
+   mkdir -p ~/vesta
+   mv ~/vesta-cloud/public_html ~/vesta/public_html
+   mv ~/vesta-cloud/app          ~/vesta/app
+   ```
+
+   y apuntar el subdominio a `~/vesta/public_html`.
+
+4. **No instalar WordPress en ese document root.** Es el de la microapp.
+
+## 4. Configuracion
+
+1. Crear el `.env` (NO se sube en el bundle: vive fuera del document root):
+
+   ```bash
+   cp ~/vesta/app/env.production.example ~/vesta/app/.env
+   ```
+
+2. Completar como minimo:
+
+   | Variable | Valor | De donde sale |
+   |---|---|---|
+   | `SSO_APP_SLUG` | `vesta` | el slug del catalogo de minerva (`apps.slug`) |
+   | `MERCURIO_BASE_URL` | `https://mercurio.tecnoinnsoft.com` | broker en produccion |
+   | `SSO_JWT_SECRET` | (secreto) | **el mismo** valor que `MERCURIO_JWT_SECRET` en el `.env` del broker |
+   | `SSO_SHELL_URL` | `https://janus.tecnoinnsoft.com` | shell del hub |
+   | `SSO_REQUIRED` | `1` | fail closed |
+   | `CRM_BASE_URL` | `https://crm.tecnoinnsoft.com` | alcance por cliente (NITs) |
+
+   Opcionales: `SSO_APP_SECRET` (el secreto por app del broker, ver §6),
+   `GOOGLE_SHEET_*` + `OAUTH_REDIRECT_URI`, `ASISTENCIA_CAPA` (`sheet` o `mysql`).
+
+3. Subir las credenciales de Google a `~/vesta/app/secrets/` (`oauth-client.json`
+   o `service-account.json`).
+
+4. Permisos:
+
+   ```bash
+   chmod 750 ~/vesta/app/.env
+   chmod 770 ~/vesta/app/storage/logs ~/vesta/app/storage/cache
+   chmod 600 ~/vesta/app/secrets/*.json
+   ```
+
+   Los logs de PHP van a `~/vesta/app/storage/logs/php_error.log` (`index.php`
+   los escribe ahi). Si no es escribible, la app responde 500 en cada error.
+
+## 5. Checks despues de subir
+
+```bash
+# 1. La API responde (no necesita sesion)
+curl -i https://vesta.tecnoinnsoft.com/api/salud
+
+# 2. El front controller enruta (la SPA)
+curl -i https://vesta.tecnoinnsoft.com/pwa/
+
+# 3. El callback sin code: tiene que responder 400 con el mensaje del codigo
+#    (si responde 404, el .htaccess no esta enrurando)
+curl -i "https://vesta.tecnoinnsoft.com/sso/callback"
+
+# 4. El canje real, desde el hub
+curl -i -H "Authorization: Bearer <jwt>" \
+  "https://janus.tecnoinnsoft.com/api/v1/sso/launch?app=vesta"
+# -> 302 https://vesta.tecnoinnsoft.com/sso/callback?code=...
+```
+
+Si el paso 3 devuelve 404: falta `mod_rewrite` o el `.htaccess` no esta en el
+document root.
+
+Si el paso 4 devuelve 302 pero al abrirlo la app dice *"El inicio de sesion no
+esta configurado en este servidor"*: falta `MERCURIO_BASE_URL` o `SSO_APP_SLUG`
+en el `.env` (se cargan con `safeLoad`, asi que un `.env` mal formado no
+falla ruidoso).
+
+Si dice *"falta el secreto del broker"*: `SSO_JWT_SECRET` no coincide con
+`MERCURIO_JWT_SECRET` del broker.
+
+## 6. Lado del broker (Mercury)
+
+- El slug `vesta` **ya esta** en la allowlist de identidad
+  (`mercurio:identity:allowlist:active`) y en el seed
+  (`config/apps_allowlist.py`). Si el bundle corre en un broker de produccion
+  distinto al de dev, hay que agregarlo alla tambien.
+- Opcional pero recomendado: `MERCURIO_SSO_APP_SECRETS_VESTA=<secreto de 16+ caracteres>`
+  en el `.env` del broker, y el mismo valor en `SSO_APP_SECRET` de la app. Sin
+  esto el canje funciona igual, pero el code queda menos atado a la app.
+
+## 7. Rollback
+
+La app es independiente del CMS: se baja el `public_html` del subdominio y se
+restaura el backup anterior. El hub no necesita cambios (el destino vive en
+minerva: `apps.launch_url` de la fila `vesta`). Si hay que cambiar el
+destino, se cambia **esa fila** y se regenera el manifiesto del hub
+(`node apps/frontend/scripts/onboard-app.mjs vesta ...`).

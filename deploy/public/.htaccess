@@ -1,0 +1,36 @@
+# Microapp Vesta — front controller.
+#
+# El document root de vesta.tecnoinnsoft.com contiene SOLO esta microapp:
+# index.php (el router) + el bundle estatico de la PWA (/pwa).
+# El runtime (src/, vendor/, .env) vive UN NIVEL POR ENCIMA del document root.
+#
+# No hay WordPress en este document root: la microapp es autonoma.
+
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Los archivos y directorios que existen se sirven tal cual (css, js, pwa/,
+    # manifest.json, iconos...). El service worker y el manifest se piden por
+    # URL absoluta, asi que tienen que salir reales.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Todo lo demas (incluido /sso/callback) entra por el front controller.
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# El service worker nunca se cachea: el navegador lo refresca solo y una copia
+# vieja rompe el bundle de la PWA.
+<IfModule mod_headers.c>
+    <Files "sw.js">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </Files>
+    # El .env vive un nivel arriba del document root; esta regla es la red.
+    <FilesMatch "^\.env">
+        Require all denied
+    </FilesMatch>
+</IfModule>
