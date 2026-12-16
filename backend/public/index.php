@@ -109,6 +109,71 @@ $router->get('/api/cobertura', function () use ($capa, $json): void {
     }
 });
 
+/** Callback SSO estándar: intercambia `code`, valida en /me/identity y redirige a la PWA. */
+$router->get('/sso/callback', function () use ($json): void {
+    $code = trim((string)($_GET['code'] ?? ''));
+    if ($code === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro code de SSO.'], 400);
+        return;
+    }
+    $token = App\SsoAuth::intercambiarCode($code);
+    if ($token === null) {
+        $json(['ok' => false, 'error' => 'No se pudo intercambiar el code de SSO.'], 401);
+        return;
+    }
+    $identidad = App\SsoAuth::validarIdentidad($token);
+    if ($identidad === null) {
+        $json(['ok' => false, 'error' => 'Identidad inválida en /me/identity.'], 401);
+        return;
+    }
+    App\SsoAuth::asegurarSesion();
+    $_SESSION['brp_sso'] = ['identidad' => $identidad];
+    header('Location: /pwa/');
+});
+
+/** Identidad actual de la sesión SSO (o 401 con loginUrl). */
+$router->get('/api/me', function () use ($json): void {
+    if (!App\SsoAuth::estaHabilitado()) {
+        $json(['ok' => true, 'sso' => false, 'identidad' => null]);
+        return;
+    }
+    $identidad = App\SsoAuth::usuarioActual();
+    if ($identidad === null) {
+        $json(['ok' => false, 'error' => 'No autenticado.', 'loginUrl' => App\SsoAuth::shellUrl()], 401);
+        return;
+    }
+    $json(['ok' => true, 'sso' => true, 'identidad' => $identidad]);
+});
+
+/** Exportación CSV de empleados activos sin asistencia registrada. */
+$router->get('/api/faltantes', function () use ($capa, $json): void {
+    $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
+    if ($evaluacion === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
+        return;
+    }
+    $filtros = [];
+    foreach ([
+        'entidad', 'ciudad', 'region', 'area_1', 'area_2', 'area_3', 'area_4',
+        'cargo', 'sede', 'forma', 'dimension', 'grupo', 'desde', 'hasta',
+    ] as $clave) {
+        $valor = trim((string)($_GET[$clave] ?? ''));
+        if ($valor !== '') {
+            $filtros[$clave] = $valor;
+        }
+    }
+    try {
+        $conexion = $capa();
+        $servicio = new App\CoverageService($conexion);
+        $csv = $servicio->faltantesCsv($evaluacion, $filtros);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="faltantes.csv"');
+        echo $csv;
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+});
+
 /** Resultados BRP (gauges) de la tabulación vigente, por dimensión y grupo. */
 $router->get('/api/resultados', function () use ($capa, $json): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
@@ -118,13 +183,15 @@ $router->get('/api/resultados', function () use ($capa, $json): void {
     }
     $dimension = trim((string)($_GET['dimension'] ?? ''));
     $grupo = trim((string)($_GET['grupo'] ?? ''));
+    $entidad = trim((string)($_GET['entidad'] ?? ''));
     try {
         $conexion = $capa();
         $servicio = new App\ResultadosService($conexion);
         $payload = $servicio->consultar(
             $evaluacion,
             $dimension !== '' ? $dimension : null,
-            $grupo !== '' ? $grupo : null
+            $grupo !== '' ? $grupo : null,
+            $entidad !== '' ? $entidad : null
         );
         $json(['ok' => true, 'fuente' => $conexion->nombre()] + $payload);
     } catch (Throwable $e) {

@@ -142,6 +142,17 @@ final class CoverageService
         $activosDelPadron = 0;
         /** @var array<string, array<string,string>> $activos */
         $activos = [];
+        /** @var array<string, true> $entidadesSet */
+        $entidadesSet = [];
+        /** @var array<string, array<string, true>> $opcionesFiltros */
+        $opcionesFiltros = [
+            'region' => [],
+            'area_1' => [],
+            'area_2' => [],
+            'area_3' => [],
+            'area_4' => [],
+            'cargo' => [],
+        ];
 
         foreach ($this->leerEmpleados() as $empleado) {
             if ($empleado['evaluacion_id'] !== $evaluacion) {
@@ -152,9 +163,26 @@ final class CoverageService
                 continue;
             }
             $activosDelPadron++;
+            if ($empleado['entidad'] !== '') {
+                $entidadesSet[$empleado['entidad']] = true;
+            }
+            foreach ($opcionesFiltros as $campo => $_) {
+                $val = trim((string)($empleado[$campo] ?? ''));
+                if ($val !== '') {
+                    $opcionesFiltros[$campo][$val] = true;
+                }
+            }
             if ($this->pasaFiltros($empleado, $filtros)) {
                 $activos[$empleado['id']] = $empleado;
             }
+        }
+        $entidades = array_keys($entidadesSet);
+        sort($entidades, SORT_NATURAL | SORT_FLAG_CASE);
+        $filtrosDisponibles = [];
+        foreach ($opcionesFiltros as $campo => $set) {
+            $lista = array_keys($set);
+            sort($lista, SORT_NATURAL | SORT_FLAG_CASE);
+            $filtrosDisponibles[$campo] = $lista;
         }
 
         $asistencias = $this->leerAsistencias($evaluacion, $filtros['desde'] ?? null, $filtros['hasta'] ?? null);
@@ -195,6 +223,8 @@ final class CoverageService
 
         return [
             'evaluacion' => $evaluacion,
+            'entidades' => $entidades,
+            'filtrosDisponibles' => $filtrosDisponibles,
             'padron' => ['filas' => $padron, 'activos' => $activosDelPadron],
             'denominadores' => [
                 'asistencia' => $denominador,
@@ -534,6 +564,83 @@ final class CoverageService
         ];
     }
 
+    /**
+     * Genera un CSV (con BOM UTF-8 para Excel) de los empleados activos que
+     * pasan los filtros y aún no tienen asistencia registrada.
+     *
+     * @param array<string, string> $filtros
+     */
+    public function faltantesCsv(string $evaluacion, array $filtros = []): string
+    {
+        $evaluacion = trim($evaluacion);
+        $asistencias = $this->leerAsistencias($evaluacion, $filtros['desde'] ?? null, $filtros['hasta'] ?? null);
+        $dimension = (string)($filtros['dimension'] ?? 'Area_1');
+        $grupoBuscado = trim((string)($filtros['grupo'] ?? ''));
+
+        $lineas = [];
+        $encabezado = ['id', 'entidad', 'ciudad', 'region', 'area_1', 'area_2', 'area_3', 'area_4', 'cargo', 'forma'];
+        $lineas[] = self::filaCsv($encabezado);
+
+        foreach ($this->leerEmpleados() as $empleado) {
+            if ($empleado['evaluacion_id'] !== $evaluacion || $empleado['estado'] !== '1') {
+                continue;
+            }
+            if (!$this->pasaFiltros($empleado, $filtros)) {
+                continue;
+            }
+            if ($grupoBuscado !== '') {
+                $valorGrupo = $this->etiquetaGrupo($empleado, $dimension);
+                if (self::normalizarTexto($valorGrupo) !== self::normalizarTexto($grupoBuscado)) {
+                    continue;
+                }
+            }
+            if (isset($asistencias[$empleado['id']])) {
+                continue;
+            }
+            $lineas[] = self::filaCsv([
+                $empleado['id'],
+                $empleado['entidad'],
+                $empleado['ciudad'],
+                $empleado['region'],
+                $empleado['area_1'],
+                $empleado['area_2'],
+                $empleado['area_3'],
+                $empleado['area_4'],
+                $empleado['cargo'],
+                $empleado['forma'],
+            ]);
+        }
+
+        return "\xEF\xBB\xBF" . implode("\r\n", $lineas) . "\r\n";
+    }
+
+    /**
+     * La etiqueta del grupo al que pertenece un empleado, para una dimensión.
+     *
+     * Es la misma construcción que usa `porGrupo()`: la ruta de columnas de la
+     * dimensión (Area_2 es Area_1 › Area_2) y, donde no hay valor, el
+     * "(sin columna)". Así el filtro por grupo del CSV casa con las filas que
+     * la tabla muestra.
+     */
+    private function etiquetaGrupo(array $empleado, string $dimension): string
+    {
+        $path = [];
+        foreach (self::columnasDe($dimension) as $columna) {
+            $valor = trim($empleado[strtolower($columna)] ?? '');
+            $path[] = $valor !== '' ? $valor : '(sin ' . $columna . ')';
+        }
+        return implode(self::SEPARADOR, $path);
+    }
+
+    /** @param string[] $campos */
+    private static function filaCsv(array $campos): string
+    {
+        return implode(',', array_map(static function (string $c): string {
+            $escapado = str_replace('"', '""', $c);
+            return '"' . $escapado . '"';
+        }, $campos));
+    }
+
     private function leer(string $tab): array
     {
         return $this->conexion->leer($tab);
@@ -548,20 +655,53 @@ final class CoverageService
             if ($buscado === '') {
                 continue;
             }
-            if (self::normalizarTexto($empleado[$campo] ?? '') !== self::normalizarTexto($buscado)) {
+            $valorNorm = self::normalizarTexto($empleado[$campo] ?? '');
+            $buscadoNorm = self::normalizarTexto($buscado);
+            /*
+             * "(sin forma)" y "(sin area_1)" no son valores: son la etiqueta
+             * que la UI pone a las filas sin ese dato. Filtrar por ahí tiene
+             * que traer a los que NO lo tienen, no a ninguno.
+             */
+            if (self::esMarcaSin($buscado)) {
+                if (trim((string)($empleado[$campo] ?? '')) !== '') {
+                    return false;
+                }
+                continue;
+            }
+            if ($campo === 'entidad') {
+                $valorCompacto = str_replace(' ', '', $valorNorm);
+                $buscadoCompacto = str_replace(' ', '', $buscadoNorm);
+                if (!str_contains($valorCompacto, $buscadoCompacto)) {
+                    return false;
+                }
+            } elseif ($valorNorm !== $buscadoNorm) {
                 return false;
             }
         }
 
         $ciudad = trim((string)($filtros['ciudad'] ?? ''));
         if ($ciudad !== '') {
-            $buscada = self::normalizarCiudad($ciudad);
-            if ($buscada === null || self::normalizarCiudad($empleado['ciudad']) !== $buscada) {
-                return false;
+            if (self::esMarcaSin($ciudad)) {
+                /* "(Sin ciudad)": los empleados sin ciudad, no ninguno. */
+                if (self::normalizarCiudad($empleado['ciudad']) !== null) {
+                    return false;
+                }
+            } else {
+                $buscada = self::normalizarCiudad($ciudad);
+                if ($buscada === null || self::normalizarCiudad($empleado['ciudad']) !== $buscada) {
+                    return false;
+                }
             }
         }
 
         return true;
+    }
+
+    /** ¿La etiqueta es una de las marcas "(sin ...)" que pone la UI? */
+    private static function esMarcaSin(string $valor): bool
+    {
+        $v = trim($valor);
+        return str_starts_with(strtolower($v), '(sin ') && str_ends_with($v, ')');
     }
 
     // ------------------------------------------------------------- utilidades --
