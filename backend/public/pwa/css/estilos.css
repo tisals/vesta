@@ -541,3 +541,575 @@ td.num, th.num { text-align: right; }
   .tarjeta .valor { font-size: 1.75rem; }
   .header-meta { margin-left: 0; }
 }
+
+/* ---------------------------------------------------------------------------
+   Resultados — diseño tipo Looker (filtros | Maestra+KPIs | % Cobertura)
+   --------------------------------------------------------------------------- */
+.res-top-grid {
+  display: grid;
+  grid-template-columns: 260px 1fr 280px;
+  gap: 1rem;
+  align-items: stretch;
+  margin-bottom: 1.5rem;
+}
+
+.res-filtros {
+  background: var(--superficie, #ffffff);
+  border: 1px solid var(--borde, #d9e2ec);
+  border-radius: 10px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.res-kpis {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.res-maestra {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+
+.res-kpis-sub {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.res-kpis-sub .tarjeta {
+  text-align: center;
+}
+
+.res-cobertura-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gauge-cobertura-wrap {
+  width: 100%;
+  max-width: 240px;
+}
+
+.titulo-bateria {
+  text-align: center;
+  letter-spacing: 0.04em;
+  margin-bottom: 1rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Gauges de riesgo (2x3) con leyenda lateral y SVG semicircular
+   --------------------------------------------------------------------------- */
+.gauges-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+.gauge-card {
+  background: var(--superficie, #ffffff);
+  border: 1px solid var(--borde, #d9e2ec);
+  border-radius: 10px;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.gauge-card.forma-a {
+  background: #eef6fc;
+}
+
+.gauge-card.forma-b {
+  background: #f0f5e9;
+}
+
+.gauge-titulo {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.95rem;
+  text-align: center;
+  color: #1f2933;
+}
+
+.gauge-cuerpo {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.gauge-leyenda-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 84px;
+  flex-shrink: 0;
+}
+
+.gauge-leyenda-item {
+  color: #ffffff;
+  font-size: 0.68rem;
+  line-height: 1.15;
+  padding: 3px 5px;
+  border-radius: 3px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+}
+
+.gl-rango {
+  font-weight: 700;
+}
+
+.gl-nivel {
+  opacity: 0.95;
+}
+
+.gauge-grafico-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.gauge-svg {
+  width: 100%;
+  max-width: 200px;
+  height: auto;
+}
+
+.gauge-svg-sub {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #3e4c59;
+}
+
+.gauge-svg-val {
+  font-size: 20px;
+  font-weight: 700;
+  fill: #1f2933;
+}
+
+.gauge-nivel {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------------------
+   Mapa de riesgo (matriz grupos x dimensiones, solo color)
+   --------------------------------------------------------------------------- */
+.mapa-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.mapa-chip {
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.mapa-tabla {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mapa-tabla th,
+.mapa-tabla td {
+  border: 1px solid #d9e2ec;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.mapa-grupo {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mapa-celda {
+  min-width: 72px;
+  height: 30px;
+}
+
+@media (max-width: 960px) {
+  .res-top-grid {
+    grid-template-columns: 1fr;
+  }
+  .gauges-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mapa-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.mapa-cabecera h2 {
+  margin: 0;
+}
+
+.mapa-filtro {
+  min-width: 200px;
+}
+
+.mapa-fila {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.mapa-fila:hover {
+  background-color: #f0f4f8;
+}
+
+.mapa-fila.activa {
+  outline: 2px solid #004843;
+  background-color: #e6f4f1;
+}
+
+/* ---------------------------------------------------------------------------
+   Modo compacto para encabezado y cabecera de Resultados (mitad de altura)
+   --------------------------------------------------------------------------- */
+.app-header {
+  padding: 0.45rem 0;
+}
+
+.app-header h1 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+
+.tabs {
+  margin-bottom: 0.65rem;
+}
+
+.res-top-grid {
+  grid-template-columns: 240px 1fr 220px;
+  gap: 0.6rem;
+  margin-bottom: 0.85rem;
+}
+
+.res-filtros {
+  padding: 0.55rem 0.7rem;
+  gap: 0.4rem;
+}
+
+.res-filtros .campo label {
+  font-size: 0.75rem;
+  margin-bottom: 0.15rem;
+}
+
+.res-filtros .campo select,
+.res-filtros .campo input {
+  padding: 0.3rem 0.45rem;
+  font-size: 0.82rem;
+}
+
+.res-filtros .acciones-filtro {
+  margin-top: 0.15rem;
+}
+
+.res-filtros .boton {
+  padding: 0.32rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+.res-kpis {
+  gap: 0.5rem;
+}
+
+.res-kpis-top {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.res-kpis-sub {
+  gap: 0.5rem;
+}
+
+.res-kpis .tarjeta {
+  padding: 0.45rem 0.6rem;
+  text-align: center;
+}
+
+.res-kpis .tarjeta .rotulo {
+  font-size: 0.75rem;
+  margin-bottom: 0.15rem;
+}
+
+.res-kpis .tarjeta .valor {
+  font-size: 1.25rem;
+  line-height: 1.15;
+}
+
+.res-cobertura-card {
+  padding: 0.35rem;
+}
+
+.gauge-cobertura-wrap {
+  max-width: 175px;
+}
+
+.res-top-grid {
+  align-items: start;
+}
+
+.param-panel {
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.75rem;
+}
+
+.param-grid {
+  gap: 0.5rem;
+}
+
+.res-top-grid {
+  grid-template-columns: 340px 1fr 210px;
+}
+
+.res-filtros {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem 0.6rem;
+  align-items: end;
+}
+
+.res-filtros .acciones-filtro {
+  margin-top: 0;
+  display: flex;
+  align-items: flex-end;
+}
+
+.res-filtros .acciones-filtro .boton {
+  width: 100%;
+}
+
+.estado[hidden] {
+  display: none !important;
+}
+
+.res-top-grid {
+  align-items: stretch;
+}
+
+.res-filtros,
+.res-kpis,
+.res-cobertura-card {
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.res-kpis-top,
+.res-kpis-sub {
+  flex: 1;
+}
+
+.res-kpis .tarjeta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.gauge-cobertura-wrap {
+  max-width: 190px;
+}
+
+/* ---------------------------------------------------------------------------
+   Cobertura — diseño tipo Looker (filtros | Maestra+Asistentes+%Cobertura,
+   histograma azul + tabla ciudad lado a lado)
+   --------------------------------------------------------------------------- */
+.cob-top-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 0.75rem;
+  align-items: stretch;
+  margin-bottom: 0.85rem;
+}
+
+.cob-filtros {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cob-kpis {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.cob-kpis-top {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.cob-kpis .tarjeta {
+  padding: 0.45rem 0.6rem;
+  text-align: center;
+}
+
+.cob-cobertura-card {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cob-main-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.histograma-azul .barra-relleno,
+.histograma-azul .barra {
+  background: #1565c0;
+}
+
+@media (max-width: 960px) {
+  .cob-top-grid,
+  .cob-main-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cob-top-grid,
+.cob-main-grid {
+  width: 100%;
+}
+
+.cob-main-grid > .bloque {
+  min-width: 0;
+}
+
+.cob-main-grid .tabla-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.cob-main-grid {
+  grid-template-columns: 1fr;
+}
+
+.cob-main-grid .tabla-scroll {
+  max-height: none;
+}
+
+.cob-top-grid {
+  grid-template-columns: 2fr 1fr;
+}
+
+.cob-filtros .param-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.cob-accion-celda {
+  display: flex;
+  align-items: flex-end;
+}
+
+.cob-accion-celda .boton {
+  width: 100%;
+}
+
+.cob-tablas-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.cob-tablas-grid > .bloque {
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .cob-tablas-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cob-tablas-grid .tabla-scroll {
+  max-height: 1000px;
+  overflow-y: auto;
+}
+
+th.ordenable {
+  cursor: pointer;
+  user-select: none;
+}
+
+th.ordenable:hover {
+  background-color: #f0f4f8;
+}
+
+.btn-csv {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #004843;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.btn-csv:hover {
+  background: #00665e;
+}
+
+.faltan-celda {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.btn-csv-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  border-radius: 4px;
+  color: #004843;
+  text-decoration: none;
+}
+
+.btn-csv-icon:hover {
+  background: #e6f4f1;
+}
+
+.cob-accion-celda {
+  align-self: end;
+}
+
+.cob-accion-celda .boton {
+  height: 34px;
+  padding: 0 0.75rem;
+}

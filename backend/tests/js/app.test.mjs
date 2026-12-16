@@ -21,6 +21,8 @@ import {
   filaPorGrupo,
   formatearPuntaje,
   evaluacionPorDefecto,
+  umbralMeta,
+  faltantesDe,
   claveCache,
   debePurgar,
   etiquetaCiudad,
@@ -230,8 +232,7 @@ test('filasDeDimension y filaPorGrupo seleccionan sobre lo normalizado', () => {
   assert.equal(filaPorGrupo(vm.filas, 'Entidad', 'General').grupo, 'General');
 });
 
-test('la evaluación por defecto es la de mayor maestra, no la primera de la lista', () => {
-  const lista = [
+test('la evaluación por defecto es la de mayor maestra, no la primera de la lista', () => {  const lista = [
     { id: 'chica', activos: 41 },
     { id: 'grande', activos: 3170 },
     { id: 'media', activos: 687 },
@@ -248,4 +249,20 @@ test('un puntaje se muestra con coma decimal y el vacío como Sin dato', () => {
   assert.equal(formatearPuntaje(null), 'Sin dato');
   assert.equal(formatearPuntaje(undefined), 'Sin dato');
   assert.equal(formatearPuntaje('abc'), 'Sin dato');
+});
+
+test('el umbral de cobertura solo existe si la hoja lo define', () => {
+  assert.equal(umbralMeta({ id: 'x', meta: 80 }), 80, 'con meta en la hoja, el umbral es ese');
+  assert.equal(umbralMeta({ id: 'x' }), null, 'sin meta no hay umbral: no se inventa un 80');
+  assert.equal(umbralMeta({ id: 'x', meta: null }), null);
+  assert.equal(umbralMeta({ id: 'x', meta: 0 }), null, 'cero no es un umbral');
+  assert.equal(umbralMeta(null), null);
+});
+
+test('los faltantes son "Sin dato" cuando falta un número, no cero', () => {
+  assert.equal(faltantesDe(100, 60), 40);
+  assert.equal(faltantesDe(100, 100), 0);
+  assert.equal(faltantesDe(null, 60), null, 'sin maestra no hay faltantes calculables');
+  assert.equal(faltantesDe(100, null), null, 'sin asistentes tampoco');
+  assert.equal(faltantesDe(60, 100), 0, 'nunca negativo');
 });
