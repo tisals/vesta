@@ -46,6 +46,7 @@ final class EvaluacionesService
                 'anno' => $this->campo($fila, $idx, 'anno'),
                 'descripcion' => $this->campo($fila, $idx, 'descripcion'),
                 'estado' => $this->campo($fila, $idx, 'estado'),
+                'meta' => self::metaDe($this->campo($fila, $idx, 'meta')),
                 'padron' => $conteo['padron'],
                 'activos' => $conteo['activos'],
                 'asistentes' => $asistentes[$id] ?? 0,
@@ -155,5 +156,26 @@ final class EvaluacionesService
     {
         $posicion = $idx[$columna] ?? null;
         return $posicion === null ? '' : trim((string)($fila[$posicion] ?? ''));
+    }
+
+    /**
+     * Meta de cobertura de la evaluación, tal como la trae la hoja.
+     *
+     * En `Evaluaciones` la columna `Meta` viene como fracción ("0.8") o como
+     * porcentaje ("80%"). Cuando la celda está VACÍA no hay meta: se devuelve
+     * null, no un 80 inventado. Un umbral que nadie definió, pintado como si
+     * fuera del cliente, hace que la cobertura se vea bien o mal sin motivo.
+     */
+    private static function metaDe(string $valor): ?float
+    {
+        $limpio = trim(str_replace(['%', ','], ['', '.'], $valor));
+        if ($limpio === '' || !is_numeric($limpio)) {
+            return null;
+        }
+        $num = (float)$limpio;
+        if ($num <= 0.0) {
+            return null;
+        }
+        return $num <= 1.0 ? $num * 100.0 : $num;
     }
 }

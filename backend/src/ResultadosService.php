@@ -52,9 +52,9 @@ final class ResultadosService
     }
 
     /**
-     * @return array{evaluacion:string, dimensiones:string[], filas:array<int,array>, notas:string[]}
+     * @return array{evaluacion:string, entidades:string[], dimensiones:string[], filas:array<int,array>, notas:string[]}
      */
-    public function consultar(string $evaluacion, ?string $dimension = null, ?string $grupo = null): array
+    public function consultar(string $evaluacion, ?string $dimension = null, ?string $grupo = null, ?string $entidad = null): array
     {
         $evaluacion = trim($evaluacion);
         $notas = [];
@@ -68,6 +68,7 @@ final class ResultadosService
         $normalizados = array_map([CoverageService::class, 'normalizarTexto'], $tabla['encabezado']);
         $colDimension = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'grupo ocupacional'));
         $colGrupo = self::buscarColumna($normalizados, static fn(string $n): bool => $n === 'descripcion');
+        $colEvaluacion = self::buscarColumna($normalizados, static fn(string $n): bool => $n === 'evaluacion_id' || $n === 'evaluacion');
         $colPartA = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'numero de participantes') && str_contains($n, 'forma a'));
         $colPartB = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'numero de participantes') && str_contains($n, 'forma b'));
 
@@ -93,22 +94,58 @@ final class ResultadosService
             $notas[] = 'Sin datos de tabulación todavía.';
         }
 
-        $activos = $this->empleadosActivos($evaluacion);
+        $empleadosEval = $this->empleadosDeEvaluacion($evaluacion);
+        $entidadFiltro = trim((string)$entidad);
+        $entidadesSet = [];
+        $activos = [];
+        $inactivos = [];
+        foreach ($empleadosEval as $emp) {
+            $entEmp = trim((string)($emp['entidad'] ?? ''));
+            if ($entEmp !== '') {
+                $entidadesSet[$entEmp] = true;
+            }
+            if ($entidadFiltro === '' || self::coincideEntidad($entEmp, $entidadFiltro)) {
+                if (($emp['estado'] ?? '') === '1') {
+                    $activos[] = $emp;
+                } elseif (($emp['estado'] ?? '') === '2') {
+                    $inactivos[] = $emp;
+                }
+            }
+        }
         $totalActivos = count($activos);
+        $totalInactivos = count($inactivos);
+        $colEntidad = self::buscarColumna($normalizados, static fn(string $n): bool => $n === 'entidad' || $n === 'empresa');
 
         $dimensiones = [];
         $filas = [];
         $incoherente = null;
         foreach ($tabla['filas'] as $fila) {
+            if ($colEvaluacion !== null) {
+                $evFila = trim((string)($fila[$colEvaluacion] ?? ''));
+                if ($evFila !== '' && $evFila !== $evaluacion) {
+                    continue;
+                }
+            }
             $dim = trim((string)($fila[$colDimension] ?? ''));
             if ($dim === '') {
                 continue;
             }
+            $grupoFila = $colGrupo === null ? '' : trim((string)($fila[$colGrupo] ?? ''));
             if (!in_array($dim, $dimensiones, true)) {
                 $dimensiones[] = $dim;
             }
 
-            $grupoFila = $colGrupo === null ? '' : trim((string)($fila[$colGrupo] ?? ''));
+            if ($entidadFiltro !== '') {
+                if ($colEntidad !== null) {
+                    $entFila = trim((string)($fila[$colEntidad] ?? ''));
+                    if ($entFila !== '' && !self::coincideEntidad($entFila, $entidadFiltro)) {
+                        continue;
+                    }
+                } elseif (CoverageService::normalizarTexto($dim) === 'entidad'
+                    && !self::coincideEntidad($grupoFila, $entidadFiltro)) {
+                    continue;
+                }
+            }
 
             if ($dimension !== null && $dimension !== ''
                 && CoverageService::normalizarTexto($dim) !== CoverageService::normalizarTexto($dimension)) {
@@ -124,6 +161,13 @@ final class ResultadosService
             $aplicadas = $partA + $partB;
 
             $maestra = $this->maestraDelGrupo($activos, $totalActivos, $dim, $grupoFila);
+            /*
+             * Los "retirados" del cliente (quien se salió del proceso) salen de
+             * la tabulación externa, que todavía no llega. Lo que sí se puede
+             * contar acá es la gente con Estado=2: INACTIVOS. Se llama así para
+             * que nadie lo lea como el dato del cliente.
+             */
+            $inactivosGrupo = $this->maestraDelGrupo($inactivos, $totalInactivos, $dim, $grupoFila);
 
             // La tabulación no trae evaluacion_id: si trae más aplicadas que
             // la maestra de la evaluación pedida, es la tabulación de otra
@@ -139,6 +183,7 @@ final class ResultadosService
                 'participantesB' => $partB,
                 'aplicadas' => $aplicadas,
                 'maestra' => $maestra,
+                'inactivos' => $inactivosGrupo,
                 'cobertura' => ($maestra !== null && $maestra > 0 && $aplicadas <= $maestra)
                     ? round(100 * $aplicadas / $maestra, 1)
                     : null,
@@ -152,8 +197,17 @@ final class ResultadosService
                 . $incoherente['maestra'] . ': corresponde a otra evaluación; por eso la cobertura no se calcula.';
         }
 
+        if ($totalInactivos > 0) {
+            $notas[] = 'Los inactivos (Estado=2) no son los retirados del cliente: esos llegan con la '
+                . 'tabulación externa, que todavía no está.';
+        }
+
+        $entidades = array_keys($entidadesSet);
+        sort($entidades, SORT_NATURAL | SORT_FLAG_CASE);
+
         return [
             'evaluacion' => $evaluacion,
+            'entidades' => $entidades,
             'dimensiones' => $dimensiones,
             'filas' => $filas,
             'notas' => $notas,
@@ -167,27 +221,27 @@ final class ResultadosService
      *
      * @return array<int, array<string,string>>
      */
-    private function empleadosActivos(string $evaluacion): array
+    private function empleadosDeEvaluacion(string $evaluacion): array
     {
         $tabla = $this->conexion->leer('Empleados');
         $idx = self::indice($tabla['encabezado']);
-        $activos = [];
+        $empleados = [];
 
         foreach ($tabla['filas'] as $fila) {
             $id = self::campo($fila, $idx, 'id');
             $par = CoverageService::idEmpleado($id);
             $ev = $par['evaluacion_id'] ?? self::campo($fila, $idx, 'evaluacion_id');
-            if ($ev !== $evaluacion || self::campo($fila, $idx, 'estado') !== '1') {
+            if ($ev !== $evaluacion) {
                 continue;
             }
             $empleado = [];
             foreach ($idx as $clave => $posicion) {
                 $empleado[$clave] = trim((string)($fila[$posicion] ?? ''));
             }
-            $activos[] = $empleado;
+            $empleados[] = $empleado;
         }
 
-        return $activos;
+        return $empleados;
     }
 
     /**
@@ -305,6 +359,13 @@ final class ResultadosService
             $limpio = str_replace(',', '.', $limpio);
         }
         return is_numeric($limpio) ? (float)$limpio : null;
+    }
+
+    private static function coincideEntidad(string $valor, string $buscado): bool
+    {
+        $v = str_replace(' ', '', CoverageService::normalizarTexto($valor));
+        $b = str_replace(' ', '', CoverageService::normalizarTexto($buscado));
+        return $b === '' || str_contains($v, $b);
     }
 
     /** Conteo tolerante al formato de la hoja ('1.234' → 1234). */

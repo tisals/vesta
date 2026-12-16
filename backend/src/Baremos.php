@@ -25,13 +25,13 @@ final class Baremos
      */
     public const BAREMOS = [
         'estresA' => [
-            'dimension' => 'estrés', 'forma' => 'A', 'fuente' => 'looker', 'pendiente' => false,
-            'limites' => [7.8, 12.7, 17.8, 25.0, 100.0],
+            'dimension' => 'estrés', 'forma' => 'A', 'fuente' => 'res2764', 'pendiente' => false,
+            'limites' => [7.8, 12.6, 17.7, 25.0, 100.0],
             'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
         ],
         'estresB' => [
-            'dimension' => 'estrés', 'forma' => 'B', 'fuente' => 'looker', 'pendiente' => false,
-            'limites' => [6.6, 11.8, 17.1, 23.4, 100.0],
+            'dimension' => 'estrés', 'forma' => 'B', 'fuente' => 'res2764', 'pendiente' => false,
+            'limites' => [6.5, 11.8, 17.0, 23.4, 100.0],
             'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
         ],
         'intralaboralA' => [

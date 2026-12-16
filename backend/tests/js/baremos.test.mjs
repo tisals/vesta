@@ -53,11 +53,11 @@ test('el color de un nivel es el de la escala y el de un nivel inexistente es ne
 });
 
 test('clasifica por puntaje contra los limites de la dimension', () => {
-  // estres A: 7.8 | 12.7 | 17.8 | 25.0 | 100
+  // estres A: 7.8 | 12.6 | 17.7 | 25.0 | 100
   assert.equal(nivelPorPuntaje('estresA', 5), 'MUY_BAJO');
   assert.equal(nivelPorPuntaje('estresA', 7.8), 'MUY_BAJO');
-  assert.equal(nivelPorPuntaje('estresA', 12.7), 'BAJO');
-  assert.equal(nivelPorPuntaje('estresA', 17.8), 'MEDIO');
+  assert.equal(nivelPorPuntaje('estresA', 12.6), 'BAJO');
+  assert.equal(nivelPorPuntaje('estresA', 17.7), 'MEDIO');
   assert.equal(nivelPorPuntaje('estresA', 25.0), 'ALTO');
   assert.equal(nivelPorPuntaje('estresA', 25.1), 'MUY_ALTO');
 });

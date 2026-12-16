@@ -116,9 +116,14 @@ Prueba::cerca(150.0, $general['gauges']['intralaboralB']['puntaje'] ?? null, 0.0
 Prueba::grupo('el baremo viaja con cada puntaje');
 
 Prueba::igual(
-    [7.8, 12.7, 17.8, 25.0, 100.0],
+    [7.8, 12.6, 17.7, 25.0, 100.0],
     $general['gauges']['estresA']['baremo']['limites'] ?? null,
     'estrés A lleva sus límites oficiales (mismos que baremos.mjs)'
+);
+Prueba::igual(
+    'res2764',
+    $general['gauges']['estresA']['baremo']['fuente'] ?? null,
+    'y la procedencia del baremo viaja con el puntaje'
 );
 Prueba::igual(
     5,
