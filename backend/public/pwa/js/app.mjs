@@ -330,6 +330,14 @@ function iniciar() {
       throw new Error(`La API no devolvió JSON (HTTP ${respuesta.status}).${pista}`);
     }
     if (!respuesta.ok || datos.ok === false) {
+      /*
+       * 401 con loginUrl: la sesión venció o nunca hubo. La app lleva al
+       * login del hub en vez de mostrar un error pelado que no dice qué hacer.
+       */
+      if (respuesta.status === 401 && datos.loginUrl) {
+        window.location.href = datos.loginUrl;
+        throw new Error('Sesión vencida: lleva al inicio de sesión.');
+      }
       throw new Error(datos.error || `La API respondió HTTP ${respuesta.status}.`);
     }
     return datos;
