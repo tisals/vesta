@@ -125,6 +125,10 @@ console.log('  [2/4] codigo de la app (src/ + composer.*)');
 copyFile(path.join(DEPLOY_DIR, 'env.production.example'), path.join(HOME, 'env.production.example'));
 copyFile(path.join(DEPLOY_DIR, 'env.production.example'), path.join(INPUT, 'env.production.example'));
 copyFile(path.join(DEPLOY_DIR, 'secrets-README.md'), path.join(HOME, 'secrets', 'README.md'));
+// El guard del runtime: si la home de la app queda dentro de un directorio
+// servido por web, este .htaccess evita que se descarguen el .env, las
+// credenciales de Google y los snapshots de la cache.
+copyFile(path.join(DEPLOY_DIR, 'runtime', '.htaccess'), path.join(HOME, '.htaccess'));
 fs.mkdirSync(path.join(HOME, 'storage', 'logs'), { recursive: true });
 fs.mkdirSync(path.join(HOME, 'storage', 'cache'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'storage', 'logs', '.gitkeep'), '');

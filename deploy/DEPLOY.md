@@ -71,6 +71,35 @@ Si el `.env` quedara dentro del document root, quedaria expuesto por web.
 
 4. **No instalar WordPress en ese document root.** Es el de la microapp.
 
+### Si el hosting te obliga a dejar la app DENTRO de `public_html`
+
+Algunos planes no dejan cambiar el document root del subdominio: el subdominio
+apunta a `public_html/vesta/` y ahi adentro va todo. En ese caso:
+
+1. La home de la app queda en `public_html/vesta/` (con `public/`, `src/`,
+   `vendor/`, `.env`, `secrets/`, `storage/`) y el document root del subdominio
+   es `public_html/vesta/public`.
+2. **El bundle trae `vesta/.htaccess`**, que bloquea por HTTP el `.env`, las
+   credenciales de Google, los logs y la cache del runtime. Sin ese archivo, el
+   `SSO_JWT_SECRET` y el JSON de Google quedarían descargables desde el dominio
+   principal.
+3. Verificalo DESPUES de subir (tiene que dar 403, no el archivo):
+
+   ```bash
+   curl -i https://tecnoinnsoft.com/vesta/.env
+   curl -i https://tecnoinnsoft.com/vesta/secrets/oauth-client.json
+   ```
+
+   Si devuelven 403, el guard funciona. Si devuelven 200, el `.htaccess` de la
+   home no se esta aplicando: revisar que `AllowOverride All` este activo en el
+   hosting.
+
+4. Opcional (si el hosting lo permite): `Options -Indexes` en
+   `public_html/vesta/.htaccess` evita el listado de directorios de la home.
+   Si el hosting NO permite el override `Options`, esa linea produce un 500 en
+   toda la carpeta: solo agregarla si `curl -i https://tecnoinnsoft.com/vesta/.env`
+   sigue respondiendo 403 despues de ponerla.
+
 ## 4. Configuracion
 
 1. Crear el `.env` (NO se sube en el bundle: vive al lado del document root,
