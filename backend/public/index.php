@@ -456,7 +456,8 @@ $router->get('/api/resultados', $protegido(function () use ($capa, $json, $enAlc
             $evaluacion,
             $dimension !== '' ? $dimension : null,
             $grupo !== '' ? $grupo : null,
-            $entidad !== '' ? $entidad : null
+            $entidad !== '' ? $entidad : null,
+            App\SsoAuth::permitidos()
         );
         $json(['ok' => true, 'fuente' => $conexion->nombre()] + $payload);
     } catch (Throwable $e) {
