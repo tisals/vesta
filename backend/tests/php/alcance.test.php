@@ -1,15 +1,15 @@
 <?php
 /**
- * Alcance — el aislamiento por cliente.
+ * Alcance â€” el aislamiento por cliente.
  *
- * Lo que se verifica acá es lo que decide si un usuario ve la operación de un
+ * Lo que se verifica acÃ¡ es lo que decide si un usuario ve la operaciÃ³n de un
  * cliente u otra:
- *  - El NIT se normaliza (el CRM lo guarda a veces con dígito de verificación
- *    y a veces sin él) y la comparación es determinista.
+ *  - El NIT se normaliza (el CRM lo guarda a veces con dÃ­gito de verificaciÃ³n
+ *    y a veces sin Ã©l) y la comparaciÃ³n es determinista.
  *  - La allowlist sale del NIT del CRM cruzado con el registro de clientes
- *    (pestaña `Empresas`), no de una lista escrita a mano.
+ *    (pestaÃ±a `Empresas`), no de una lista escrita a mano.
  *  - Lo que no se puede emparejar se REPORTA: no se descarta en silencio.
- *  - Fail closed: una evaluación sin cliente, o sin permiso, no se devuelve.
+ *  - Fail closed: una evaluaciÃ³n sin cliente, o sin permiso, no se devuelve.
  *
  *   php tests/php/alcance.test.php
  */
@@ -19,7 +19,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/harness.php';
 
 use App\Alcance;
-use App\CrmCliente;
+use App\AlcanceCliente;
 
 const ENC_EMPRESAS = [
     'identificacion', 'tipo_identificacion', 'Company_name', 'company_Type', 'address',
@@ -28,7 +28,7 @@ const ENC_EMPRESAS = [
 
 const ENC_EVALUACIONES_ALC = ['id', 'Medicion', 'id_company', 'anno', 'descripcion', 'Estado', 'Meta'];
 
-/** Las 9 filas reales de la pestaña Empresas (leídas de la hoja). */
+/** Las 9 filas reales de la pestaÃ±a Empresas (leÃ­das de la hoja). */
 const EMPRESAS_REALES = [
     ['860002964', '14', 'Banco de Bogota S.A.', '18', 'Calle 36 #7-47', '', '11001', '1', '1', 'a@b.com'],
     ['901307114', '14', 'VORTICE S.A.S.', '18', 'CL 98 A 51 72', 'VORTICE STORE', '11001', '', '1', 'v@b.com'],
@@ -38,7 +38,7 @@ const EMPRESAS_REALES = [
     ['901436224', '14', 'SUPPLYING TOTAL TALENT', '18', '', 'Grupo STT', '11001', '', '1', ''],
     ['800223957', '14', 'CISP SVILUPPO DEL POPOLI', '18', '', 'CISP', '5001', '', '1', ''],
     ['860035827', '14', 'Banco AvVillas', '18', '', 'Av Villas', '11001', '', '1', ''],
-    ['900034786', '14', 'Federacion de Pequeños pal', '18', '', 'Fundepalma', '68081', '', '1', ''],
+    ['900034786', '14', 'Federacion de PequeÃ±os pal', '18', '', 'Fundepalma', '68081', '', '1', ''],
 ];
 
 function conexionAlcance(array $empresas = null, array $evaluaciones = null): ConexionEnMemoria
@@ -60,19 +60,19 @@ function conexionAlcance(array $empresas = null, array $evaluaciones = null): Co
 
 Prueba::grupo('el NIT se normaliza');
 
-Prueba::igual('830057687', Alcance::nitNormalizado('830057687'), 'NIT de 9 dígitos queda igual');
-Prueba::igual('901940570', Alcance::nitNormalizado('9019405708'), 'con 10 dígitos, el último es de verificación');
+Prueba::igual('830057687', Alcance::nitNormalizado('830057687'), 'NIT de 9 dÃ­gitos queda igual');
+Prueba::igual('901940570', Alcance::nitNormalizado('9019405708'), 'con 10 dÃ­gitos, el Ãºltimo es de verificaciÃ³n');
 Prueba::igual('830057687', Alcance::nitNormalizado(' 830057687 '), 'los espacios no estorban');
-Prueba::igual('', Alcance::nitNormalizado(''), 'vacío queda vacío');
-Prueba::igual('', Alcance::nitNormalizado(null), 'null queda vacío');
-Prueba::igual('', Alcance::nitNormalizado('sin-nit'), 'texto que no es número no se inventa');
+Prueba::igual('', Alcance::nitNormalizado(''), 'vacÃ­o queda vacÃ­o');
+Prueba::igual('', Alcance::nitNormalizado(null), 'null queda vacÃ­o');
+Prueba::igual('', Alcance::nitNormalizado('sin-nit'), 'texto que no es nÃºmero no se inventa');
 
 Prueba::grupo('el registro de clientes sale de la hoja');
 
 $registro = Alcance::registro(conexionAlcance());
 Prueba::igual(9, count($registro), 'nueve clientes');
 Prueba::igual('Banco AvVillas', $registro['860035827']['nombre'] ?? null, 'el NIT de AvVillas con su nombre');
-Prueba::igual('9019405708', $registro['901940570']['nit'] ?? null, 'el NIT con dígito se guarda tal cual, la clave es la normalizada');
+Prueba::igual('9019405708', $registro['901940570']['nit'] ?? null, 'el NIT con dÃ­gito se guarda tal cual, la clave es la normalizada');
 Prueba::igual('Av Villas', $registro['860035827']['comercial'] ?? null, 'y el nombre comercial');
 
 Prueba::grupo('la allowlist cruza el NIT del CRM con el registro');
@@ -88,7 +88,7 @@ $conVariante = Alcance::resolver(conexionAlcance(), ['901940570']);
 Prueba::igual(
     ['9019405708'],
     $conVariante['permitidos'],
-    'si el CRM trae el NIT sin dígito de verificación, el permitido es el de la hoja'
+    'si el CRM trae el NIT sin dÃ­gito de verificaciÃ³n, el permitido es el de la hoja'
 );
 
 Prueba::grupo('lo que no empareja se reporta, no se pierde');
@@ -98,7 +98,7 @@ Prueba::igual(['111111111'], $conDesconocido['sin_cliente'], 'una entidad del us
 Prueba::igual(
     8,
     count($conDesconocido['sin_crm']),
-    'y los clientes del BRP que el CRM no conoce también (8 de 9)'
+    'y los clientes del BRP que el CRM no conoce tambiÃ©n (8 de 9)'
 );
 Prueba::afirmar(
     in_array('860035827', $conDesconocido['sin_crm'], true),
@@ -109,11 +109,11 @@ Prueba::grupo('fail closed');
 
 Prueba::afirmar(
     Alcance::puedeVer(conexionAlcance(), '8f90ad9f', ['860035827']),
-    'con el cliente permitido, la evaluación se ve'
+    'con el cliente permitido, la evaluaciÃ³n se ve'
 );
 Prueba::afirmar(
     !Alcance::puedeVer(conexionAlcance(), '12c335f', ['860035827']),
-    'una evaluación de otro cliente no se ve'
+    'una evaluaciÃ³n de otro cliente no se ve'
 );
 Prueba::afirmar(
     !Alcance::puedeVer(conexionAlcance(), '8f90ad9f', []),
@@ -121,31 +121,35 @@ Prueba::afirmar(
 );
 Prueba::afirmar(
     !Alcance::puedeVer(conexionAlcance(), 'no-existe', ['860035827']),
-    'una evaluación inexistente no se ve'
+    'una evaluaciÃ³n inexistente no se ve'
 );
 
-Prueba::igual('860035827', Alcance::nitDeEvaluacion(conexionAlcance(), '8f90ad9f'), 'el NIT de la evaluación');
+Prueba::igual('860035827', Alcance::nitDeEvaluacion(conexionAlcance(), '8f90ad9f'), 'el NIT de la evaluaciÃ³n');
 Prueba::nulo(Alcance::nitDeEvaluacion(conexionAlcance(), 'no-existe'), 'si no existe, no hay NIT');
 
-Prueba::grupo('el cliente del CRM: permisos por app');
+Prueba::grupo('el cliente del gateway: permisos por app');
 
-$crm = new CrmCliente('https://crm.test/api/v1', 'asistencia', static function (string $metodo, string $url, array $cabeceras, ?string $cuerpo): ?array {
+$gateway = new AlcanceCliente('https://mercury.test', 'vesta', static function (string $metodo, string $url, array $cabeceras, ?string $cuerpo): ?array {
     return ['estado' => 200, 'cuerpo' => (string)json_encode([
         'success' => true,
         'data' => [
-            ['entidad_id' => 2438, 'entidad_nombre' => 'Banco AvVillas', 'identificacion' => '860035827', 'estado' => 'Activo'],
-            ['entidad_id' => 2593, 'entidad_nombre' => 'ATECNO S.A.S', 'identificacion' => '830057687', 'estado' => 'Activo'],
+            'app' => ['id' => 8, 'slug' => 'vesta'],
+            'permisos' => [
+                ['entidad_id' => 2438, 'entidad_nombre' => 'Deseguridad.net', 'identificacion' => '860035827', 'estado' => 'Activo'],
+                ['entidad_id' => 2593, 'entidad_nombre' => 'Tecnoinnsoft SAS BIC', 'identificacion' => '830057687', 'estado' => 'Activo'],
+            ],
+            'total_entidades' => 2,
         ],
     ])];
 });
 
-$permisos = $crm->permisosDeApp('token-sanctum');
-Prueba::afirmar($permisos['ok'], 'la llamada al CRM responde');
+$permisos = $gateway->permisosDeApp('token-sanctum');
+Prueba::afirmar($permisos['ok'], 'la llamada al gateway responde');
 Prueba::igual(['860035827', '830057687'], $permisos['nits'], 'y trae los NITs de las entidades con la app activa');
 
-$crmVacio = new CrmCliente('https://crm.test/api/v1', 'asistencia', static fn(): ?array => ['estado' => 404, 'cuerpo' => '{"success":false,"error":"sin acceso"}']);
-$sinAcceso = $crmVacio->permisosDeApp('token-sanctum');
+$gatewayVacio = new AlcanceCliente('https://mercury.test', 'vesta', static fn(): ?array => ['estado' => 404, 'cuerpo' => '{"success":false,"error":"sin acceso"}']);
+$sinAcceso = $gatewayVacio->permisosDeApp('token-sanctum');
 Prueba::afirmar(!$sinAcceso['ok'], 'sin acceso a la app, no hay permisos');
-Prueba::igual([], $sinAcceso['nits'], 'y la allowlist queda vacía (fail closed)');
+Prueba::igual([], $sinAcceso['nits'], 'y la allowlist queda vacÃ­a (fail closed)');
 
 Prueba::cerrar();

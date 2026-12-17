@@ -1,24 +1,31 @@
 <?php
 /**
- * CrmCliente — el endpoint del CRM que dice con qué entidades cuenta el
- * usuario para esta app.
+ * AlcanceCliente â€” el endpoint del GATEWAY (Mercury) que dice con quÃ©
+ * entidades cuenta el usuario para esta app.
  *
- * Contrato verificado en `crm-laravel`:
- *   GET {CRM_BASE_URL}/api/v1/me/apps/{slug}/permisos   (auth:sanctum)
- *   200 → {success:true, data:[{entidad_id, entidad_nombre, identificacion, estado}]}
+ * La app NO habla con el CRM: Mercury es el gateway y reenvÃ­a la consulta a
+ * la red interna. AsÃ­ el CRM nunca queda expuesto y lo Ãºnico pÃºblico es
+ * Mercury (por el tÃºnel):
  *
- * `identificacion` es el NIT de la entidad, y el use case ya filtra por
- * `app_entidad.estado = 'Activo'`. Mercury no proxea este endpoint: lo llama
- * el módulo directo con el `sanctum_token` que devolvió el canje.
+ *     vesta â†’ mercury â†’ crm â†’ mercury â†’ vesta
  *
- * Si la llamada falla, no hay NITs: la allowlist queda vacía y el módulo
+ * Contrato verificado contra el broker (y contra el CRM que el broker
+ * consulta por dentro):
+ *   GET {MERCURIO_BASE_URL}/me/apps/{slug}/permisos   (auth: bearer)
+ *   200 â†’ {success:true, data:{app:{...}, permisos:[{entidad_id,
+ *          entidad_nombre, identificacion, estado}], total_entidades:N}}
+ *
+ * `identificacion` es el NIT de la entidad, y el use case del CRM ya filtra
+ * por `app_entidad.estado = 'Activo'`.
+ *
+ * Si la llamada falla, no hay NITs: la allowlist queda vacÃ­a y el mÃ³dulo
  * sirve sin datos (fail closed). Un 404 significa "el usuario no tiene la app"
  * y no es un error de infraestructura.
  */
 
 namespace App;
 
-final class CrmCliente
+final class AlcanceCliente
 {
     /** @var callable(string,string,array<string,string>,?string): array{estado:int,cuerpo:string}|null */
     private $http;
@@ -42,35 +49,40 @@ final class CrmCliente
     public function permisosDeApp(string $sanctumToken): array
     {
         $base = rtrim($this->baseUrl, '/');
-        $url = $base . '/api/v1/me/apps/' . rawurlencode($this->appSlug) . '/permisos';
-
+        $url = $base . '/me/apps/' . rawurlencode($this->appSlug) . '/permisos';
         $respuesta = ($this->http)(
             'GET',
             $url,
             ['Authorization' => 'Bearer ' . $sanctumToken, 'Accept' => 'application/json'],
             null
         );
+
         if ($respuesta === null) {
-            return ['ok' => false, 'nits' => [], 'error' => 'sin respuesta del CRM'];
+            return ['ok' => false, 'nits' => [], 'error' => 'sin respuesta del gateway'];
         }
 
         $estado = $respuesta['estado'];
         if ($estado === 404) {
-            /*
-             * El CRM responde 404 cuando la app no existe O el usuario no
-             * tiene acceso. No es un éxito vacío: es un dato que hay que
-             * reportar distinto de "el CRM no respondió".
-             */
-            return ['ok' => false, 'nits' => [], 'error' => 'el CRM no encontró la app o el usuario no tiene acceso'];
+            return ['ok' => false, 'nits' => [], 'error' => 'el usuario no tiene la app o el gateway no la conoce'];
         }
         if ($estado !== 200) {
-            return ['ok' => false, 'nits' => [], 'error' => 'el CRM respondió ' . $estado];
+            return ['ok' => false, 'nits' => [], 'error' => 'el gateway respondiÃ³ ' . $estado];
         }
 
         $datos = json_decode($respuesta['cuerpo'], true);
-        $filas = is_array($datos) ? ($datos['data'] ?? null) : null;
+        $data = is_array($datos) ? ($datos['data'] ?? null) : null;
+        if (!is_array($data)) {
+            return ['ok' => false, 'nits' => [], 'error' => 'respuesta del gateway ilegible'];
+        }
+
+        /*
+         * El sobre del CRM es {app, permisos[], total_entidades}: las filas
+         * viven en data.permisos. (La version anterior iteraba `data` como si
+         * fuera una lista, y por eso el alcance salia siempre vacio.)
+         */
+        $filas = $data['permisos'] ?? $data;
         if (!is_array($filas)) {
-            return ['ok' => false, 'nits' => [], 'error' => 'respuesta del CRM ilegible'];
+            return ['ok' => false, 'nits' => [], 'error' => 'respuesta del gateway ilegible'];
         }
 
         $nits = [];
@@ -92,6 +104,9 @@ final class CrmCliente
     }
 
     /**
+     * Transporte HTTP por defecto (curl a pelo: el server no tiene siempre
+     * ext-curl y el allow_url_fopen tampoco esta siempre).
+     *
      * @return callable(string,string,array<string,string>,?string): array{estado:int,cuerpo:string}|null
      */
     private static function httpPorDefecto(): callable
@@ -106,24 +121,25 @@ final class CrmCliente
                 'http' => [
                     'method' => $metodo,
                     'header' => $lineas,
-                    'timeout' => 8,
+                    'content' => $cuerpo,
+                    'timeout' => 20,
                     'ignore_errors' => true,
                 ],
             ]);
 
-            $crudo = @file_get_contents($url, false, $contexto);
-            if ($crudo === false) {
-                return null;
-            }
-
+            $cuerpoRespuesta = @file_get_contents($url, false, $contexto);
             $estado = 0;
             foreach ($http_response_header ?? [] as $linea) {
-                if (preg_match('#^HTTP/\S+\s+(\d{3})#', $linea, $m) === 1) {
-                    $estado = (int)$m[1];
+                if (preg_match('#^HTTP/\S+\s+(\d{3})#', $linea, $m)) {
+                    $estado = (int) $m[1];
                 }
             }
 
-            return ['estado' => $estado, 'cuerpo' => $crudo];
+            if ($cuerpoRespuesta === false) {
+                return null;
+            }
+
+            return ['estado' => $estado, 'cuerpo' => $cuerpoRespuesta];
         };
     }
 }
