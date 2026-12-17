@@ -194,10 +194,16 @@ def main():
         n = sftp_put_tree(client, os.path.join(LOCAL_BUNDLE, "src"), "%s/src" % app_home)
         log("  [2/5] codigo sincronizado (.htaccess, public/index.php, src/)")
 
-    # 3. secreto del broker -------------------------------------------------
+    # 3. configuracion de produccion (secreto del broker + hosts) ---------
     if not args.dry_run:
         set_env_value(client, "%s/.env" % app_home, "SSO_JWT_SECRET", local_secret())
-        log("  [3/5] SSO_JWT_SECRET completado en el .env (valor del broker)")
+        # OJO con el nombre: el host del tunel es `mercury` (con y), NO
+        # `mercurio`. `mercurio.tecnoinnsoft.com` no resuelve.
+        set_env_value(client, "%s/.env" % app_home, "MERCURIO_BASE_URL",
+                      os.environ.get("VESTA_MERCURIO_BASE_URL", "https://mercury.tecnoinnsoft.com"))
+        set_env_value(client, "%s/.env" % app_home, "CRM_BASE_URL",
+                      os.environ.get("VESTA_CRM_BASE_URL", "https://crm.tecnoinnsoft.com"))
+        log("  [3/5] .env: secreto del broker + hosts (mercury / crm)")
 
     # 4. permisos -----------------------------------------------------------
     if not args.dry_run:

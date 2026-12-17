@@ -17,9 +17,24 @@
 # Si la home de la app esta FUERA de cualquier directorio servido (lo
 # recomendado), este archivo es solo una red extra.
 
+# Si el document root del vhost es la HOME de la app, "/" no tiene indice:
+# el front controller real esta en public/index.php.
+DirectoryIndex public/index.php
+
 <IfModule mod_rewrite.c>
+    RewriteEngine On
+
     # Directorios del runtime, en cualquier posicion del path.
     RewriteRule (^|/)(src|vendor|secrets|storage)(/|$) - [F,L]
+
+    # Fallback de front controller: si el document root del vhost es la HOME
+    # de la app (y no `public/`, que es lo que el codigo espera), todo lo que
+    # no sea un archivo real va a public/index.php. Con el docroot en
+    # `public/` esta regla no cambia nada (mismo destino).
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ public/index.php [QSA,L]
 </IfModule>
 
 <IfModule mod_authz_core.c>
