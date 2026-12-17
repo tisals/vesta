@@ -1,0 +1,232 @@
+﻿"""Deploy de la microapp Vesta al hosting Web Cloud (Hostinger, LiteSpeed).
+
+Sigue el mismo transporte que el repo de Marketing (`tools/prod_env.py` +
+paramiko con backoff, porque Hostinger corta la conexion si se abre muy
+seguido) y la huella del host esta verificada contra
+`docs/Hosting/acceso SSh.md` del repo de Marketing.
+
+Que hace:
+  1. sube `vendor/` (un .tar.gz armado en un container: 16 MB en vez de 38k
+     archivos por SFTP),
+  2. sube los `.htaccess` (guard del runtime + front controller, con
+     `CacheLookup off` para LiteSpeed),
+  3. completa `SSO_JWT_SECRET` en el `.env` con el valor del broker,
+  4. deja permisos: `.env` 640, `storage/{logs,cache}` 775, `secrets` 750,
+  5. verifica que la app bootea en el servidor.
+
+Uso:
+    python deploy/deploy_web_cloud.py [--dry-run]
+
+El `.env` de produccion lo deja el operador (el script solo completa el
+secreto que falta, y lo toma del `.env` local de la app, que debe coincidir
+con `MERCURIO_JWT_SECRET` del broker).
+"""
+import argparse
+import base64
+import hashlib
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, ".."))
+MARKETING = r"D:\desarrollo\Marketing"
+
+sys.path.insert(0, MARKETING)
+from tools.prod_env import load_ssh_creds  # noqa: E402
+
+import paramiko  # noqa: E402
+
+# La huella del host, segun docs/Hosting/acceso SSh.md del repo de Marketing.
+EXPECTED_FINGERPRINT = "SHA256:AcSYvwspLSe7An35NW4IEoCU076ktEiu0ELazN9UKqo"
+
+APP_HOME = "domains/tecnoinnsoft.com/public_html/vesta"
+VENDOR_TARBALL = os.path.join(HERE, "dist", "vesta-vendor.tar.gz")
+LOCAL_BUNDLE = os.path.join(HERE, "dist", "vesta")
+LOCAL_APP_ENV = os.path.abspath(os.path.join(REPO, "backend", ".env"))
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def connect(creds):
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    last = None
+    for attempt in range(1, 7):
+        try:
+            client.connect(creds.host, port=creds.port, username=creds.user,
+                           password=creds.password, timeout=30)
+            return client
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            log("  intento %d: %s" % (attempt, type(exc).__name__))
+            time.sleep(attempt * 5)
+    raise SystemExit("no se pudo conectar a prod: %s" % last)
+
+
+def check_fingerprint(client):
+    key = client.get_transport().get_remote_server_key()
+    fp = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+    if fp != EXPECTED_FINGERPRINT:
+        raise SystemExit("huella del host distinta a la documentada: %s" % fp)
+    log("  huella verificada: %s" % fp)
+
+
+def run(client, cmd, timeout=900):
+    stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+    out = stdout.read().decode("utf-8", "replace")
+    err = stderr.read().decode("utf-8", "replace")
+    status = stdout.channel.recv_exit_status()
+    return out, err, status
+
+
+def sftp_put(client, local, remote):
+    sftp = client.open_sftp()
+    try:
+        sftp.put(local, remote)
+    finally:
+        sftp.close()
+
+
+def sftp_put_tree(client, local_dir, remote_dir):
+    """Sube un arbol de archivos (SFTP no sube directorios).
+
+    Los paths remotos van con "/" (SFTP es POSIX): con los "\\" de Windows
+    el archivo se crea con el backslash DENTRO del nombre.
+    """
+    sftp = client.open_sftp()
+    count = 0
+    try:
+        for root, _dirs, files in os.walk(local_dir):
+            rel = os.path.relpath(root, local_dir).replace("\\", "/")
+            target = remote_dir if rel == "." else "%s/%s" % (remote_dir, rel)
+            try:
+                sftp.mkdir(target)
+            except IOError:
+                pass  # ya existe
+            for name in files:
+                sftp.put(os.path.join(root, name), "%s/%s" % (target, name))
+                count += 1
+    finally:
+        sftp.close()
+    return count
+
+
+def local_secret():
+    """El SSO_JWT_SECRET del `.env` local de la app (debe ser el del broker)."""
+    if not os.path.exists(LOCAL_APP_ENV):
+        raise SystemExit("no existe el .env local de la app: %s" % LOCAL_APP_ENV)
+    with open(LOCAL_APP_ENV, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("SSO_JWT_SECRET="):
+                value = line.split("=", 1)[1].strip()
+                if value:
+                    return value
+    raise SystemExit("el .env local de la app no tiene SSO_JWT_SECRET")
+
+
+def set_env_value(client, path, key, value):
+    """Pone `key=value` en el .env remoto (reemplaza si existe)."""
+    quoted = value.replace("'", "'\\''")
+    cmd = (
+        "python3 - <<'PY'\n"
+        "import io, re, sys\n"
+        "path = %r\n"
+        "key = %r\n"
+        "value = %r\n"
+        "try:\n"
+        "    lines = io.open(path, encoding='utf-8').read().splitlines()\n"
+        "except FileNotFoundError:\n"
+        "    lines = []\n"
+        "out, found = [], False\n"
+        "for line in lines:\n"
+        "    if line.startswith(key + '='):\n"
+        "        out.append(key + '=' + value)\n"
+        "        found = True\n"
+        "    else:\n"
+        "        out.append(line)\n"
+        "if not found:\n"
+        "    out.append(key + '=' + value)\n"
+        "io.open(path, 'w', encoding='utf-8').write('\\n'.join(out) + '\\n')\n"
+        "print('ok')\n"
+        "PY"
+    ) % (path, key, value)
+    out, err, status = run(client, cmd)
+    if status != 0:
+        raise SystemExit("no se pudo escribir %s en %s: %s" % (key, path, err.strip()[:300]))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    creds = load_ssh_creds()
+    log("host: %s:%s user=%s" % (creds.host, creds.port, creds.user))
+    client = connect(creds)
+    check_fingerprint(client)
+
+    home = "/home/%s" % creds.user
+    app_home = "%s/%s" % (home, APP_HOME)
+
+    # 1. vendor -------------------------------------------------------------
+    if not os.path.exists(VENDOR_TARBALL):
+        raise SystemExit("falta el tarball del vendor: %s" % VENDOR_TARBALL)
+    remote_tar = "%s/vesta-vendor.tar.gz" % home
+    log("  [1/5] subiendo vendor (%.1f MB)..." % (os.path.getsize(VENDOR_TARBALL) / 1024 / 1024))
+    if not args.dry_run:
+        sftp_put(client, VENDOR_TARBALL, remote_tar)
+        out, err, status = run(client, "cd %s && tar -xzf %s && rm -f %s" % (app_home, remote_tar, remote_tar))
+        if status != 0:
+            raise SystemExit("fallo la extraccion del vendor: %s" % err.strip()[:400])
+        log("        vendor extraido")
+
+    # 2. codigo de la app (.htaccess + public/ + src/) ----------------------
+    if not args.dry_run:
+        sftp_put(client, os.path.join(LOCAL_BUNDLE, ".htaccess"), "%s/.htaccess" % app_home)
+        sftp_put(client, os.path.join(LOCAL_BUNDLE, "public", ".htaccess"), "%s/public/.htaccess" % app_home)
+        # El codigo de la app va desde el repo (el bundle es una copia): asi el
+        # server nunca queda con una version vieja del front controller.
+        sftp_put(client, os.path.join(REPO, "backend", "public", "index.php"),
+                 "%s/public/index.php" % app_home)
+        n = sftp_put_tree(client, os.path.join(LOCAL_BUNDLE, "src"), "%s/src" % app_home)
+        log("  [2/5] codigo sincronizado (.htaccess, public/index.php, src/)")
+
+    # 3. secreto del broker -------------------------------------------------
+    if not args.dry_run:
+        set_env_value(client, "%s/.env" % app_home, "SSO_JWT_SECRET", local_secret())
+        log("  [3/5] SSO_JWT_SECRET completado en el .env (valor del broker)")
+
+    # 4. permisos -----------------------------------------------------------
+    if not args.dry_run:
+        cmds = [
+            "chmod 640 %s/.env" % app_home,
+            "chmod 750 %s/secrets" % app_home,
+            "chmod 775 %s/storage/logs %s/storage/cache" % (app_home, app_home),
+            "chmod 755 %s/public %s/src %s/vendor" % (app_home, app_home, app_home),
+        ]
+        for cmd in cmds:
+            run(client, cmd)
+        log("  [4/5] permisos: .env 640, secrets 750, storage 775")
+
+    # 5. verificacion ------------------------------------------------------
+    log("  [5/5] verificando que la app bootee en el server...")
+    out, err, status = run(
+        client,
+        "cd %s/public && (php -S 127.0.0.1:8099 >/tmp/vesta-srv.log 2>&1 &) && sleep 4 && "
+        "curl -s -o /dev/null -w 'api/salud -> %%{http_code}\\n' http://127.0.0.1:8099/api/salud && "
+        "curl -s -o /dev/null -w 'sso/callback -> %%{http_code}\\n' http://127.0.0.1:8099/sso/callback && "
+        "pkill -f 'php -S 127.0.0.1:8099'" % app_home,
+    )
+    log("        " + (out.strip() or err.strip()[:300]))
+
+    out, _, _ = run(client, "ls -la %s | head -14" % app_home)
+    log("\n  app home en el server:\n%s" % out.rstrip())
+
+    client.close()
+
+
+if __name__ == "__main__":
+    main()

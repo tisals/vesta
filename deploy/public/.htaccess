@@ -34,3 +34,10 @@ DirectoryIndex index.php
         Require all denied
     </FilesMatch>
 </IfModule>
+
+# La API es dinamica (sesion, alcance por cliente): LiteSpeed no debe cachear
+# sus respuestas. El plugin de cache de WordPress vive un nivel mas arriba y
+# podria cachear /api/* si la peticion pasa por ahi.
+<IfModule LiteSpeed>
+    CacheLookup off
+</IfModule>
