@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 // deploy/build-bundle.mjs
 //
 // Arma el bundle de despliegue de la microapp Vesta (la app de asistencia

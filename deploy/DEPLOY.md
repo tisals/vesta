@@ -1,4 +1,4 @@
-﻿# Publicar Vesta (microapp de asistencia BRP) en un hosting con PHP
+# Publicar Vesta (microapp de asistencia BRP) en un hosting con PHP
 
 Vesta es una **microapp desacoplada**: su propio document root en
 `vesta.tecnoinnsoft.com`, sin WordPress y sin integracion con el CMS. El
@@ -168,6 +168,42 @@ curl -i -H "Authorization: Bearer <jwt>" \
   "https://janus.tecnoinnsoft.com/api/v1/sso/launch?app=vesta"
 # -> 302 https://vesta.tecnoinnsoft.com/sso/callback?code=...
 ```
+
+> OJO con el nombre del host del broker: el tunel publica **mercury**
+> (con "y"): `https://mercury.tecnoinnsoft.com`. `mercurio.tecnoinnsoft.com`
+> NO resuelve.
+
+### Rutas que el tunel necesita (panel de Zero Trust -> mercury-local)
+
+| Subdominio | Dominio | Ruta | Servicio | Para que |
+|---|---|---|---|---|
+| `mercury` | `tecnoinnsoft.com` | `/auth/*` | `http://mercurio-fastapi-dev:8000` | el canje del code (`POST /auth/exchange-code`) |
+| `mercury` | `tecnoinnsoft.com` | `/me/*` | `http://mercurio-fastapi-dev:8000` | la identidad (`GET /me/identity`) y el alcance por cliente (`GET /me/apps/<slug>/permisos`) |
+
+Lo unico publico es Mercury. El CRM se queda en la red interna:
+
+```
+vesta → mercury → crm → mercury → vesta
+```
+
+El alcance por cliente (los NITs de las entidades del usuario) lo resuelve Mercury
+por dentro (`/me/apps/<slug>/permisos` reenvia al CRM con el Sanctum que viaja
+en los claims del token de destino). Por eso la app NO necesita ningun
+`CRM_BASE_URL` y el CRM no necesita estar en el tunel.
+
+Sin esas rutas, el catch-all del tunel responde 404 y el canje no llega.
+
+### El subdominio de la app NO es una ruta del tunel
+
+`vesta.tecnoinnsoft.com` lo sirve el hosting web cloud (LiteSpeed), no el tunel:
+- registro A -> la IP del hosting (`89.117.7.145`),
+- subdominio en hPanel con document root
+  `~/domains/tecnoinnsoft.com/public_html/vesta/public` (o la home de la app:
+  el bundle funciona con los dos),
+- SSL (Let's Encrypt) para ese host.
+
+Con el document root en `public/`, el runtime (`src/`, `vendor/`, `.env`) queda
+un nivel arriba y el `.htaccess` de la home lo protege (403).
 
 Si el paso 3 devuelve 404: falta `mod_rewrite` o el `.htaccess` no esta en el
 document root.

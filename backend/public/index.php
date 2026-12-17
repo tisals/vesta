@@ -245,13 +245,19 @@ $router->get('/sso/callback', function () use ($json, $capa): void {
          */
         $alcance = ['nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'error' => null];
         $sanctum = (string)($canje['sanctum_token'] ?? '');
-        if ($sanctum === '' || App\SsoAuth::crmUrl() === '') {
+        if ($sanctum === '' || App\SsoAuth::gatewayUrl() === '') {
             $alcance['error'] = $sanctum === ''
-                ? 'el canje no devolvió un sanctum_token para preguntar al CRM por el alcance'
-                : 'falta CRM_BASE_URL: no se puede resolver el alcance por cliente';
+                ? 'el canje no devolvió un sanctum_token para preguntar el alcance por cliente'
+                : 'falta MERCURIO_BASE_URL: no se puede resolver el alcance por cliente';
         } else {
-            $crm = new App\CrmCliente(App\SsoAuth::crmUrl(), App\SsoAuth::appSlug());
-            $permisos = $crm->permisosDeApp($sanctum);
+            /*
+             * El alcance se le PIDE al gateway (Mercury) con el token de esta
+             * app (el de destino): el sanctum del usuario viaja dentro de sus
+             * claims y Mercury lo usa para preguntar al CRM, que no queda
+             * expuesto. El gateway devuelve el sobre del CRM tal cual.
+             */
+            $gateway = new App\AlcanceCliente(App\SsoAuth::gatewayUrl(), App\SsoAuth::appSlug());
+            $permisos = $gateway->permisosDeApp((string) $canje['token']);
             $alcance = App\Alcance::resolver($capa(), $permisos['nits']);
             $alcance['error'] = $permisos['error'];
         }

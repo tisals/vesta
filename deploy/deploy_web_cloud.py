@@ -1,4 +1,4 @@
-﻿"""Deploy de la microapp Vesta al hosting Web Cloud (Hostinger, LiteSpeed).
+"""Deploy de la microapp Vesta al hosting Web Cloud (Hostinger, LiteSpeed).
 
 Sigue el mismo transporte que el repo de Marketing (`tools/prod_env.py` +
 paramiko con backoff, porque Hostinger corta la conexion si se abre muy
@@ -191,7 +191,11 @@ def main():
         # server nunca queda con una version vieja del front controller.
         sftp_put(client, os.path.join(REPO, "backend", "public", "index.php"),
                  "%s/public/index.php" % app_home)
-        n = sftp_put_tree(client, os.path.join(LOCAL_BUNDLE, "src"), "%s/src" % app_home)
+        for rel in ("src",):
+            sftp_put_tree(client, os.path.join(LOCAL_BUNDLE, rel), "%s/src" % app_home)
+        # Archivos que se quedaron viejos (renombres): se borran del server.
+        for stale in ("src/CrmCliente.php",):
+            run(client, "rm -f %s/%s" % (app_home, stale))
         log("  [2/5] codigo sincronizado (.htaccess, public/index.php, src/)")
 
     # 3. configuracion de produccion (secreto del broker + hosts) ---------
@@ -201,9 +205,10 @@ def main():
         # `mercurio`. `mercurio.tecnoinnsoft.com` no resuelve.
         set_env_value(client, "%s/.env" % app_home, "MERCURIO_BASE_URL",
                       os.environ.get("VESTA_MERCURIO_BASE_URL", "https://mercury.tecnoinnsoft.com"))
-        set_env_value(client, "%s/.env" % app_home, "CRM_BASE_URL",
-                      os.environ.get("VESTA_CRM_BASE_URL", "https://crm.tecnoinnsoft.com"))
-        log("  [3/5] .env: secreto del broker + hosts (mercury / crm)")
+        # La app ya no habla con el CRM (el alcance se lo pide al gateway), asi
+        # que el CRM_BASE_URL sobra y confunde: se borra del .env.
+        run(client, "sed -i '/^CRM_BASE_URL=/d' %s/.env" % app_home)
+        log("  [3/5] .env: secreto del broker + host del gateway (mercury)")
 
     # 4. permisos -----------------------------------------------------------
     if not args.dry_run:

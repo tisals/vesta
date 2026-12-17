@@ -50,10 +50,16 @@ final class SsoAuth
         return trim((string)Entorno::leer('SSO_SHELL_URL', ''));
     }
 
-    /** Base del CRM: donde vive el endpoint de permisos por app. */
-    public static function crmUrl(): string
+    /**
+     * Base del GATEWAY (Mercury): donde vive el endpoint del alcance por app.
+     *
+     * La app NO habla con el CRM: Mercury es el gateway y reenvia la consulta
+     * a la red interna. Asi el CRM no queda expuesto y lo unico publico es
+     * Mercury (por el tunel).
+     */
+    public static function gatewayUrl(): string
     {
-        return rtrim(trim((string)Entorno::leer('CRM_BASE_URL', '')), '/');
+        return rtrim(trim((string)Entorno::leer('MERCURIO_BASE_URL', '')), '/');
     }
 
     public static function estaHabilitado(): bool
