@@ -109,6 +109,34 @@ body {
   text-transform: uppercase;
 }
 
+/* Quién está conectado (el header lo pinta con /api/me) y su salida. */
+.usuario {
+  display: inline-flex;
+  align-items: center;
+  max-width: 260px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--color-blanco);
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header button.boton {
+  height: auto;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.55);
+  color: var(--color-blanco);
+  font-size: 0.78rem;
+}
+
+.app-header button.boton:hover { background: rgba(255, 255, 255, 0.14); }
+.app-header button.boton:disabled { opacity: 0.65; cursor: progress; }
+
 /* -------------------------------------------------------------------- tabs -- */
 
 .tabs {

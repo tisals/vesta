@@ -53,6 +53,26 @@ final class CacheConexion implements ConnectionLayer
         return $datos;
     }
 
+    /**
+     * Borra los snapshots de la caché.
+     *
+     * Se usa cuando alguien agrega filas a la hoja y quiere verlas ya: sin
+     * esto, el snapshot viejo (que vive TTL segundos) esconde lo nuevo y los
+     * filtros de la PWA siguen mostrando los grupos de antes.
+     *
+     * @return int cuántos snapshots se borraron.
+     */
+    public function purgar(): int
+    {
+        $borrados = 0;
+        foreach (glob($this->dir . '/*.json') ?: [] as $archivo) {
+            if (@unlink($archivo)) {
+                $borrados++;
+            }
+        }
+        return $borrados;
+    }
+
     private function masReciente(string $slug): ?string
     {
         $archivos = glob($this->dir . '/' . $slug . '-*.json') ?: [];

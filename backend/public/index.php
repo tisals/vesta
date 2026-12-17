@@ -42,9 +42,22 @@ $router = new App\Router($origenes);
 
 /** La capa de conexión con caché de snapshots: una sola por request. */
 $conexion = null;
-$capa = static function () use ($root, &$conexion): App\ConnectionLayer {
+$purgado = false;
+$capa = static function () use ($root, &$conexion, &$purgado): App\ConnectionLayer {
     if ($conexion === null) {
         $conexion = App\FabricaConexion::conCache(App\FabricaConexion::desdeEntorno($root), $root);
+    }
+    /*
+     * `?refrescar=1`: el operador acaba de cambiar la hoja y quiere ver los
+     * datos ya. Se borra el snapshot de disco ANTES de leer, asi que lo que
+     * sale es la hoja de verdad y no el cache de hace un minuto. Una vez por
+     * pedido: el snapshot recien escrito no se vuelve a borrar.
+     */
+    if (!$purgado && isset($_GET['refrescar']) && $_GET['refrescar'] !== '') {
+        $purgado = true;
+        if ($conexion instanceof App\CacheConexion) {
+            $conexion->purgar();
+        }
     }
     return $conexion;
 };
