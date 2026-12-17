@@ -151,7 +151,12 @@ final class SsoAuth
         }
         self::asegurarSesion();
         $alcance = $_SESSION[self::CLAVE_SESION]['alcance'] ?? [];
-        $nits = is_array($alcance['nits'] ?? null) ? $alcance['nits'] : [];
+        // La clave que deja `Alcance::resolver()` es `permitidos` (los NITs
+        // de los clientes en la forma de la hoja). Leer `nits` dejaba la
+        // allowlist siempre vacia y la PWA no mostraba nada.
+        $nits = is_array($alcance['permitidos'] ?? null)
+            ? $alcance['permitidos']
+            : (is_array($alcance['nits'] ?? null) ? $alcance['nits'] : []);
         return array_values($nits);
     }
 
@@ -173,7 +178,9 @@ final class SsoAuth
             return $vacio;
         }
         return [
-            'nits' => is_array($alcance['nits'] ?? null) ? $alcance['nits'] : [],
+            'nits' => is_array($alcance['permitidos'] ?? null)
+                ? $alcance['permitidos']
+                : (is_array($alcance['nits'] ?? null) ? $alcance['nits'] : []),
             'sin_cliente' => is_array($alcance['sin_cliente'] ?? null) ? $alcance['sin_cliente'] : [],
             'sin_crm' => is_array($alcance['sin_crm'] ?? null) ? $alcance['sin_crm'] : [],
             'error' => isset($alcance['error']) ? (string)$alcance['error'] : null,
@@ -216,7 +223,10 @@ final class SsoAuth
             self::TENANT_SESION => array_values($tenants),
             self::PERMISOS_SESION => array_values($permisos),
             'alcance' => [
-                'nits' => array_values($alcance['nits'] ?? []),
+                // `Alcance::resolver()` devuelve la lista bajo `permitidos`;
+                // el contrato de la sesion la llama `nits`. Aceptar las dos
+                // evita que la allowlist quede vacia (la PWA no mostraba nada).
+                'nits' => array_values($alcance['nits'] ?? $alcance['permitidos'] ?? []),
                 'sin_cliente' => array_values($alcance['sin_cliente'] ?? []),
                 'sin_crm' => array_values($alcance['sin_crm'] ?? []),
                 'error' => $alcance['error'] ?? null,
