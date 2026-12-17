@@ -1163,20 +1163,7 @@ function iniciar() {
         contenedor.append(tarjetaGauge(dim, fila.gauges[dim.key] || null));
       }
     }
-
-    const lista = $('#notas-res');
-    const bloqueNotas = $('#bloque-notas-res');
-    if (lista && bloqueNotas) {
-      lista.textContent = '';
-      bloqueNotas.hidden = vm.notas.length === 0;
-      for (const nota of vm.notas) {
-        const li = document.createElement('li');
-        li.textContent = nota;
-        lista.append(li);
-      }
-    }
   }
-
   // ---------------------------------------------------------------- cableado --
 
   $('#btn-limpiar')?.addEventListener('click', () => {

@@ -270,18 +270,8 @@ final class ResultadosService
                 . $incoherente['maestra'] . ': corresponde a otra evaluación; por eso la cobertura no se calcula.';
         }
 
-        if ($sinEntidad > 0) {
-            $notas[] = $sinEntidad . ' fila(s) de la tabulación quedaron fuera: no se pudo resolver la '
-                . 'entidad de su evaluación (el join evaluación → entidad).';
-        }
-
         $entidades = array_keys($entidadesSet);
         sort($entidades, SORT_NATURAL | SORT_FLAG_CASE);
-
-        if ($entidadFiltro !== '' && count($entidades) > 1) {
-            $notas[] = 'El filtro de entidad se resuelve por el join evaluación → entidad: la tabulación '
-                . 'no viene partida por entidad.';
-        }
 
         return [
             'evaluacion' => $evaluacion,
