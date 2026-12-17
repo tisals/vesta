@@ -44,6 +44,18 @@ final class SsoAuth
         return trim((string)Entorno::leer('SSO_JWT_SECRET', ''));
     }
 
+    /**
+     * ¿Está encendida la pantalla de login temporal?
+     *
+     * `SSO_LOGIN_TEMPORAL=1` hace que el reingreso sea `/sso/login` (pide
+     * correo y contraseña directamente a Mercury) en vez del shell del hub,
+     * que hoy no está expuesto en producción. Es un puente, no el flujo final.
+     */
+    public static function loginTemporalHabilitado(): bool
+    {
+        return Entorno::booleano('SSO_LOGIN_TEMPORAL');
+    }
+
     /** URL del shell del hub: a dónde se manda al usuario para reingresar. */
     public static function shellUrl(): string
     {
@@ -257,12 +269,17 @@ final class SsoAuth
      */
     public static function loginUrl(string $retorno = '/'): string
     {
+        $retorno = self::retornoSeguro($retorno);
+
+        if (self::loginTemporalHabilitado()) {
+            return '/sso/login?return_to=' . rawurlencode($retorno);
+        }
+
         $shell = self::shellUrl();
         if ($shell === '') {
             return '';
         }
 
-        $retorno = self::retornoSeguro($retorno);
         $separador = str_contains($shell, '?') ? '&' : '?';
 
         return $shell . $separador . 'lanzar=' . rawurlencode(self::appSlug() !== '' ? self::appSlug() : 'asistencia')

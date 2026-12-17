@@ -192,6 +192,30 @@ $router->get('/api/cobertura', $protegido(function () use ($capa, $json, $enAlca
 }));
 
 /**
+ * Resuelve el alcance por cliente de un token de Mercury: le pide al gateway
+ * los NITs de las entidades del usuario y los cruza con la pestaña Empresas.
+ *
+ * @return array{nits:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>, error:?string}
+ */
+$resolverAlcance = static function (string $token) use ($capa): array {
+    $alcance = ['nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'error' => null];
+    if (App\SsoAuth::gatewayUrl() === '') {
+        $alcance['error'] = 'falta MERCURIO_BASE_URL: no se puede resolver el alcance por cliente';
+        return $alcance;
+    }
+    /*
+     * El alcance se le PIDE al gateway (Mercury) con el token de esta app (el
+     * de destino): el sanctum del usuario viaja dentro de sus claims y Mercury
+     * lo usa para preguntar al CRM, que no queda expuesto.
+     */
+    $gateway = new App\AlcanceCliente(App\SsoAuth::gatewayUrl(), App\SsoAuth::appSlug());
+    $permisos = $gateway->permisosDeApp($token);
+    $alcance = App\Alcance::resolver($capa(), $permisos['nits']);
+    $alcance['error'] = $permisos['error'];
+    return $alcance;
+};
+
+/**
  * Callback del SSO: canjea el `code`, verifica el token del broker, pide la
  * identidad a /me/identity y abre sesión.
  *
@@ -250,16 +274,7 @@ $router->get('/sso/callback', function () use ($json, $capa): void {
                 ? 'el canje no devolvió un sanctum_token para preguntar el alcance por cliente'
                 : 'falta MERCURIO_BASE_URL: no se puede resolver el alcance por cliente';
         } else {
-            /*
-             * El alcance se le PIDE al gateway (Mercury) con el token de esta
-             * app (el de destino): el sanctum del usuario viaja dentro de sus
-             * claims y Mercury lo usa para preguntar al CRM, que no queda
-             * expuesto. El gateway devuelve el sobre del CRM tal cual.
-             */
-            $gateway = new App\AlcanceCliente(App\SsoAuth::gatewayUrl(), App\SsoAuth::appSlug());
-            $permisos = $gateway->permisosDeApp((string) $canje['token']);
-            $alcance = App\Alcance::resolver($capa(), $permisos['nits']);
-            $alcance['error'] = $permisos['error'];
+            $alcance = $resolverAlcance((string) $canje['token']);
         }
 
         App\SsoAuth::guardarIdentidad(
@@ -272,6 +287,72 @@ $router->get('/sso/callback', function () use ($json, $capa): void {
     } catch (Throwable $e) {
         error_log('asistencia/sso: ' . $e->getMessage());
         $json(['ok' => false, 'error' => 'Error en el inicio de sesión.'], 500);
+    }
+});
+
+/**
+ * Login temporal: pantalla local que pide correo y contraseña directamente a
+ * Mercury (`POST /auth/login`). Es un puente mientras el shell del hub no está
+ * expuesto en producción; se prende con `SSO_LOGIN_TEMPORAL=1`.
+ */
+$renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200): void {
+    http_response_code($estado);
+    header('Content-Type: text/html; charset=utf-8');
+    echo App\SsoLoginPage::render($error, $retorno);
+};
+
+$router->get('/sso/login', function () use ($renderLogin): void {
+    if (!App\SsoAuth::loginTemporalHabilitado()) {
+        header('Location: ' . (App\SsoAuth::shellUrl() ?: '/'), true, 302);
+        return;
+    }
+    $retorno = App\SsoAuth::retornoSeguro((string)($_GET['return_to'] ?? '/pwa/'));
+    $renderLogin('', $retorno);
+});
+
+$router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLogin): void {
+    if (!App\SsoAuth::loginTemporalHabilitado()) {
+        $json(['ok' => false, 'error' => 'El login temporal no está habilitado.'], 404);
+        return;
+    }
+    if (!App\SsoAuth::estaHabilitado()) {
+        $renderLogin('El inicio de sesión no está configurado en este servidor.', '/pwa/', 503);
+        return;
+    }
+
+    $email = trim((string)($_POST['email'] ?? ''));
+    $password = (string)($_POST['password'] ?? '');
+    $retorno = App\SsoAuth::retornoSeguro((string)($_POST['return_to'] ?? '/pwa/'));
+
+    try {
+        $broker = new App\SsoBroker(
+            App\SsoAuth::baseUrl(),
+            App\SsoAuth::appSlug(),
+            App\SsoAuth::appSecret(),
+        );
+        $login = $broker->login($email, $password);
+        if (!$login['ok'] || $login['token'] === null) {
+            $renderLogin((string)($login['error'] ?? 'Correo o contraseña incorrectos.'), $retorno, 401);
+            return;
+        }
+
+        $identidad = $broker->identidad($login['token']);
+        if (!$identidad['ok']) {
+            $renderLogin('No se pudo resolver la identidad del usuario.', $retorno, 401);
+            return;
+        }
+
+        $alcance = $resolverAlcance($login['token']);
+        App\SsoAuth::guardarIdentidad(
+            $identidad['usuario'],
+            $identidad['tenants'],
+            $identidad['permisos'],
+            $alcance
+        );
+        header('Location: ' . $retorno, true, 302);
+    } catch (Throwable $e) {
+        error_log('asistencia/sso-login: ' . $e->getMessage());
+        $renderLogin('No se pudo iniciar sesión. Probá de nuevo.', $retorno, 500);
     }
 });
 
@@ -304,7 +385,10 @@ $router->get('/api/me', function () use ($json): void {
 /** Cierre de sesión: se olvida la identidad y se vuelve al shell del hub. */
 $router->get('/sso/logout', function (): void {
     App\SsoAuth::cerrarSesion();
-    header('Location: ' . App\SsoAuth::shellUrl() ?: '/');
+    $destino = App\SsoAuth::loginTemporalHabilitado()
+        ? '/sso/login'
+        : (App\SsoAuth::shellUrl() ?: '/');
+    header('Location: ' . $destino, true, 302);
 });
 
 /** Exportación CSV de empleados activos sin asistencia registrada. */

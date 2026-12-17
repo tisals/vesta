@@ -182,4 +182,73 @@ Prueba::igual('/', SsoAuth::retornoSeguro('https://evil.example.com'), 'una URL 
 Prueba::igual('/', SsoAuth::retornoSeguro(''), 'vacío vuelve a la raíz');
 Prueba::igual('/', SsoAuth::retornoSeguro('pwa'), 'un camino sin barra se corta');
 
+Prueba::grupo('el login temporal pide el JWT al broker (/auth/login)');
+
+$registroLogin = [];
+$brokerLogin = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([
+    '/auth/login' => [200, (string)json_encode([
+        'success' => true,
+        'data' => ['access_token' => 'jwt-login-1'],
+    ])],
+], $registroLogin));
+$rLogin = $brokerLogin->login('ana@tecnoinnsoft.com', 'password');
+Prueba::afirmar($rLogin['ok'], 'un 200 con access_token es éxito');
+Prueba::igual('jwt-login-1', $rLogin['token'], 'el token sale de data.access_token');
+Prueba::igual('POST', $registroLogin[0]['metodo'] ?? null, 'el método es POST');
+Prueba::igual('https://mercurio.test/auth/login', $registroLogin[0]['url'] ?? null, 'el endpoint es /auth/login');
+$cuerpoLogin = json_decode((string)($registroLogin[0]['cuerpo'] ?? ''), true);
+Prueba::igual('ana@tecnoinnsoft.com', $cuerpoLogin['email'] ?? null, 'manda el email');
+Prueba::igual('password', $cuerpoLogin['password'] ?? null, 'manda la contraseña');
+
+$brokerLogin401 = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([
+    '/auth/login' => [401, (string)json_encode(['success' => false, 'error' => 'invalid_credentials'])],
+]));
+$rLogin401 = $brokerLogin401->login('ana@x.com', 'mala');
+Prueba::afirmar(!$rLogin401['ok'], 'un 401 del broker no es éxito');
+Prueba::igual('Correo o contrasena incorrectos.', $rLogin401['error'], 'el error no filtra la respuesta del broker');
+
+$registroVacio = [];
+$brokerLoginVacio = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([], $registroVacio));
+$rLoginVacio = $brokerLoginVacio->login('  ', '');
+Prueba::afirmar(!$rLoginVacio['ok'], 'sin email ni contraseña no se intenta');
+Prueba::igual(0, count($registroVacio), 'ni siquiera se llama al broker');
+
+Prueba::grupo('con SSO_LOGIN_TEMPORAL el reingreso es la pantalla local');
+
+$shellPrevio = $_ENV['SSO_SHELL_URL'] ?? null;
+$temporalPrevio = $_ENV['SSO_LOGIN_TEMPORAL'] ?? null;
+$_ENV['SSO_SHELL_URL'] = 'https://janus.test';
+$_ENV['SSO_LOGIN_TEMPORAL'] = '1';
+Prueba::afirmar(SsoAuth::loginTemporalHabilitado(), 'el flag enciende el login temporal');
+Prueba::igual(
+    '/sso/login?return_to=%2Fpwa%2F',
+    SsoAuth::loginUrl('/pwa/'),
+    'loginUrl manda a la pantalla local y conserva el return_to'
+);
+Prueba::igual(
+    '/sso/login?return_to=%2F',
+    SsoAuth::loginUrl('https://evil.example.com'),
+    'y sigue sanitizando el return_to'
+);
+
+unset($_ENV['SSO_LOGIN_TEMPORAL']);
+Prueba::afirmar(!SsoAuth::loginTemporalHabilitado(), 'sin flag, el login temporal queda apagado');
+Prueba::igual(
+    'https://janus.test?lanzar=asistencia&return_to=%2Fpwa%2F',
+    SsoAuth::loginUrl('/pwa/'),
+    'sin flag, loginUrl sigue siendo el shell del hub'
+);
+
+if ($shellPrevio === null) { unset($_ENV['SSO_SHELL_URL']); } else { $_ENV['SSO_SHELL_URL'] = $shellPrevio; }
+if ($temporalPrevio === null) { unset($_ENV['SSO_LOGIN_TEMPORAL']); } else { $_ENV['SSO_LOGIN_TEMPORAL'] = $temporalPrevio; }
+
+Prueba::grupo('la pantalla de login temporal');
+
+$htmlLogin = \App\SsoLoginPage::render('<script>alert(1)</script>', '/pwa/?x=1');
+Prueba::afirmar(str_contains($htmlLogin, 'action="/sso/login"'), 'el form postea a /sso/login');
+Prueba::afirmar(str_contains($htmlLogin, 'name="email"'), 'tiene campo email');
+Prueba::afirmar(str_contains($htmlLogin, 'name="password"'), 'tiene campo password');
+Prueba::afirmar(!str_contains($htmlLogin, '<script>alert(1)</script>'), 'el error se escapa (no es HTML crudo)');
+Prueba::afirmar(str_contains($htmlLogin, 'name="return_to"'), 'conserva el return_to en un campo oculto');
+
 Prueba::cerrar();
