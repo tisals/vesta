@@ -135,14 +135,20 @@ final class ResultadosService
                 $dimensiones[] = $dim;
             }
 
-            if ($entidadFiltro !== '') {
-                if ($colEntidad !== null) {
-                    $entFila = trim((string)($fila[$colEntidad] ?? ''));
-                    if ($entFila !== '' && !self::coincideEntidad($entFila, $entidadFiltro)) {
-                        continue;
-                    }
-                } elseif (CoverageService::normalizarTexto($dim) === 'entidad'
-                    && !self::coincideEntidad($grupoFila, $entidadFiltro)) {
+            if ($entidadFiltro !== '' && $colEntidad !== null) {
+                /*
+                 * La hoja puede venir con columna de entidad: entonces el
+                 * filtro descarta las filas de otra entidad.
+                 *
+                 * Si NO hay columna de entidad (la hoja real: 149 columnas y
+                 * ninguna de entidad), el filtro NO descarta filas: la
+                 * tabulacion no viene partida por entidad y la fila "General"
+                 * de la dimension "Entidad" es el total de la evaluacion.
+                 * Descartarla dejaba el selector de grupos vacio ("Sin
+                 * grupos") apenas se filtraba por entidad.
+                 */
+                $entFila = trim((string)($fila[$colEntidad] ?? ''));
+                if ($entFila !== '' && !self::coincideEntidad($entFila, $entidadFiltro)) {
                     continue;
                 }
             }
@@ -205,6 +211,11 @@ final class ResultadosService
         $entidades = array_keys($entidadesSet);
         sort($entidades, SORT_NATURAL | SORT_FLAG_CASE);
 
+        if ($entidadFiltro !== '' && $colEntidad === null && count($entidades) > 1) {
+            $notas[] = 'La tabulación no viene separada por entidad: las aplicadas son las de toda la '
+                . 'evaluación y el denominador, el de la entidad filtrada.';
+        }
+
         return [
             'evaluacion' => $evaluacion,
             'entidades' => $entidades,
@@ -245,6 +256,23 @@ final class ResultadosService
     }
 
     /**
+     * Campo de `Empleados` para una dimensión de la tabulación.
+     *
+     * La tabulación nombra las dimensiones como vienen en la hoja ("Area 1",
+     * "Entidad"); la hoja de empleados las nombra con guion bajo ("area_1",
+     * "entidad"). Sin traducir una forma en la otra, la maestra del grupo
+     * salía "Sin dato" y la cobertura con ella.
+     */
+    private static function campoDeDimension(string $dimension): ?string
+    {
+        $normalizado = CoverageService::normalizarTexto($dimension);
+        $conGuion = str_replace(' ', '_', $normalizado);
+        return self::CAMPOS_EMPLEADO[$conGuion]
+            ?? self::CAMPOS_EMPLEADO[$normalizado]
+            ?? null;
+    }
+
+    /**
      * Maestra del grupo: `General` es toda la evaluación; si no, los activos
      * cuyo campo de la dimensión coincide con la etiqueta. Dimensión que no
      * existe en `Empleados` ⇒ null, nunca un número estimado.
@@ -257,14 +285,14 @@ final class ResultadosService
             return $totalActivos;
         }
 
-        $campo = self::CAMPOS_EMPLEADO[CoverageService::normalizarTexto($dimension)] ?? null;
+        $campo = self::campoDeDimension($dimension);
         if ($campo === null) {
             return null;
         }
 
         $conteo = 0;
         foreach ($activos as $empleado) {
-            $valor = $empleado[$campo] ?? '';
+            $valor = $empleado[$campo] ?? ($empleado[str_replace('_', ' ', $campo)] ?? '');
             if ($campo === 'ciudad') {
                 $codigoGrupo = CoverageService::normalizarCiudad($grupo);
                 $codigoEmpleado = CoverageService::normalizarCiudad($valor);
