@@ -477,7 +477,17 @@ $router->post('/api/correcciones', $protegido(function () use ($factory, $root, 
 }));
 
 // -------------------------------------------------------------- la pagina ----
-$router->get('/', $protegido(function (): void {
+// La raiz lleva a la PWA (el producto de lectura). Antes servia aqui el shell
+// viejo, y como estaba protegido devolvia un 401 en JSON al abrir el dominio
+// sin sesion: el usuario veia un JSON, no la app. La PWA si sabe reingresar
+// por el hub cuando no hay sesion (401 + loginUrl).
+$router->get('/', function (): void {
+    header('Location: /pwa/', true, 302);
+});
+
+// El shell viejo ("Control de Asistencias": las listas en papel contra la
+// planta maestra) queda en su propia ruta.
+$router->get('/control-asistencias', $protegido(function (): void {
     header('Content-Type: text/html; charset=utf-8');
     readfile(__DIR__ . '/../public/index.html');
 }));
