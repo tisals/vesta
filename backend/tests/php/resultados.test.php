@@ -191,4 +191,78 @@ Prueba::afirmar(
     'y la nota dice que la tabulación es de otra evaluación'
 );
 
+/**
+ * Misma historia, pero con la dimensión COMO VIENE EN LA HOJA: "Area 1" (con
+ * espacio y mayúscula). La hoja de empleados la llama "Area_1": si el servicio
+ * no traduce una forma en la otra, la maestra del grupo sale "Sin dato".
+ */
+function conexionResultadosConEspacio(): ConexionEnMemoria
+{
+    return new ConexionEnMemoria([
+        'Empleados' => [
+            'encabezado' => ['id', 'Estado', 'Entidad', 'Area_1', 'Ciudad', 'Region'],
+            'filas' => [
+                ['EV-A-1', '1', 'AvVillas', 'Gerencia de Tecnologia', 'BOGOTA', 'Norte'],
+                ['EV-A-2', '1', 'AvVillas', 'Gerencia de Tecnologia', 'BOGOTA', 'Norte'],
+                // Inactivo del mismo grupo: cuenta como inactivo, no como maestra.
+                ['EV-A-3', '2', 'AvVillas', 'Gerencia de Tecnologia', 'BOGOTA', 'Norte'],
+            ],
+        ],
+        'resultados' => [
+            'encabezado' => ENCABEZADOS_RESULTADOS,
+            'filas' => [
+                // Fila: [extra, descripcion, partA, partB, ... , dimension, coberturaVacia]
+                ['x', 'General', '2', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Entidad', ''],
+                ['x', 'Gerencia de Tecnologia', '1', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Area 1', ''],
+            ],
+        ],
+    ]);
+}
+
+Prueba::grupo('el filtro de entidad no deja la tabulación sin grupos');
+
+/*
+ * La hoja `resultados` NO tiene columna de entidad (149 columnas: Descripcion,
+ * participantes, gauges, Maestra, Grupo Ocupacional, Cobertura, Evaluacion_id).
+ * Por eso el filtro de entidad no puede descartar filas: la fila "General" de
+ * la dimension "Entidad" es el total de la evaluacion, no el de una entidad.
+ */
+$porEntidad = $servicio->consultar('EV-A', null, null, 'AvVillas');
+Prueba::igual(4, count($porEntidad['filas']), 'con la entidad filtrada siguen las 4 filas tabuladas');
+
+$generalEntidad = null;
+foreach ($porEntidad['filas'] as $fila) {
+    if (($fila['grupo'] ?? '') === 'General') {
+        $generalEntidad = $fila;
+    }
+}
+Prueba::afirmar($generalEntidad !== null, 'la fila General (dimension Entidad) no se borra');
+Prueba::igual(3, $generalEntidad['maestra'] ?? null, 'y su maestra son los activos de la entidad filtrada');
+Prueba::igual(1, $generalEntidad['inactivos'] ?? null, 'con los inactivos de esa entidad');
+
+$gruposEntidad = [];
+foreach ($porEntidad['filas'] as $fila) {
+    if (($fila['dimension'] ?? '') === 'Area_1') {
+        $gruposEntidad[$fila['grupo']] = $fila;
+    }
+}
+Prueba::afirmar(isset($gruposEntidad['Vicepresidencia Comercial']), 'y los grupos de area siguen disponibles');
+Prueba::igual(2, $gruposEntidad['Vicepresidencia Comercial']['maestra'] ?? null, 'con la maestra del grupo');
+
+Prueba::grupo('la dimensión de la hoja ("Area 1") encuentra su campo en Empleados');
+
+$conEspacio = new ResultadosService(conexionResultadosConEspacio());
+$resEspacio = $conEspacio->consultar('EV-A');
+
+$filaGrupo = null;
+foreach ($resEspacio['filas'] as $fila) {
+    if (($fila['grupo'] ?? '') === 'Gerencia de Tecnologia') {
+        $filaGrupo = $fila;
+    }
+}
+Prueba::afirmar($filaGrupo !== null, 'la fila del grupo está');
+Prueba::igual(2, $filaGrupo['maestra'] ?? null, 'la maestra sale de los empleados del grupo (2 activos)');
+Prueba::igual(1, $filaGrupo['inactivos'] ?? null, 'y los inactivos del grupo se cuentan aparte');
+Prueba::cerca(100.0, $filaGrupo['cobertura'] ?? null, 0.001, 'la cobertura = aplicadas del grupo / su maestra');
+
 Prueba::cerrar();
