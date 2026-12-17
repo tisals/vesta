@@ -141,14 +141,19 @@ Prueba::igual(
     'e intralaboral B los suyos'
 );
 Prueba::igual(
-    [11.3, 16.9, 22.5, 100.0],
+    [11.3, 16.9, 22.6, 29.0, 100.0],
     $general['gauges']['extralaboralA']['baremo']['limites'] ?? null,
-    'el extralaboral tiene cuatro bandas: su tabla no tiene "muy alto"'
+    'el extralaboral tiene cinco bandas: una por nivel ocupacional'
 );
 Prueba::igual(
-    4,
+    [12.9, 17.7, 24.2, 32.3, 100.0],
+    $general['gauges']['extralaboralB']['baremo']['limites'] ?? null,
+    'y la forma B tiene los cortes de los auxiliares y operarios'
+);
+Prueba::igual(
+    5,
     count($general['gauges']['extralaboralA']['baremo']['etiquetas'] ?? []),
-    'y sus cuatro etiquetas'
+    'con sus cinco etiquetas'
 );
 
 Prueba::grupo('puntaje vacío es sin dato, no cero');

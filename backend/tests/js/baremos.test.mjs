@@ -116,17 +116,26 @@ test('los cortes del intralaboral son los de la tabla 33 del manual', () => {
   assert.equal(nivelPorPuntaje('intralaboralB', 38.8), 'MUY_ALTO');
 });
 
-test('el extralaboral tiene cuatro bandas (su tabla no tiene "muy alto")', () => {
-  assert.equal(BAREMOS.extralaboralA.limites.length, 4);
-  assert.equal(BAREMOS.extralaboralB.limites.length, 4);
-  assert.equal(BAREMOS.extralaboralA.etiquetas.length, 4);
+test('el extralaboral tiene cinco bandas (una por nivel ocupacional)', () => {
+  // Parte 2, pág. 55 (jefes/profesionales/técnicos): 0,0-11,3 | 11,4-16,9 |
+  // 17,0-22,6 | 22,7-29,0 | 29,1-100
+  // Parte 3, pág. 1 (auxiliares/operarios): 0,0-12,9 | 13,0-17,7 | 17,8-24,2 |
+  // 24,3-32,3 | 32,4-100
+  assert.deepEqual(BAREMOS.extralaboralA.limites, [11.3, 16.9, 22.6, 29.0, 100]);
+  assert.deepEqual(BAREMOS.extralaboralB.limites, [12.9, 17.7, 24.2, 32.3, 100]);
+  assert.equal(BAREMOS.extralaboralA.etiquetas.length, 5);
 
   assert.equal(nivelPorPuntaje('extralaboralA', 11.3), 'MUY_BAJO');
   assert.equal(nivelPorPuntaje('extralaboralA', 11.4), 'BAJO');
   assert.equal(nivelPorPuntaje('extralaboralA', 17.0), 'MEDIO');
-  assert.equal(nivelPorPuntaje('extralaboralA', 22.6), 'ALTO');
-  // Con cuatro bandas no hay "muy alto": un puntaje alto sigue siendo alto.
-  assert.equal(nivelPorPuntaje('extralaboralA', 28.6), 'ALTO');
+  assert.equal(nivelPorPuntaje('extralaboralA', 22.7), 'ALTO');
+  assert.equal(nivelPorPuntaje('extralaboralA', 29.1), 'MUY_ALTO');
+
+  assert.equal(nivelPorPuntaje('extralaboralB', 12.9), 'MUY_BAJO');
+  assert.equal(nivelPorPuntaje('extralaboralB', 13.0), 'BAJO');
+  assert.equal(nivelPorPuntaje('extralaboralB', 17.8), 'MEDIO');
+  assert.equal(nivelPorPuntaje('extralaboralB', 24.3), 'ALTO');
+  assert.equal(nivelPorPuntaje('extralaboralB', 32.4), 'MUY_ALTO');
 });
 
 test('las bandas del gauge reproducen el nivel que trae la plataforma', () => {
@@ -147,8 +156,7 @@ test('las bandas del gauge reproducen el nivel que trae la plataforma', () => {
     ['extralaboralA', 25.0, 'ALTO'],
     ['extralaboralB', 14.9, 'BAJO'],
     ['extralaboralB', 19.6, 'MEDIO'],
-    ['extralaboralB', 25.5, 'ALTO'],
-    ['estresA', 19.2, 'ALTO'],
+    ['extralaboralB', 25.5, 'ALTO'],    ['estresA', 19.2, 'ALTO'],
     ['estresB', 11.8, 'BAJO'],
   ];
   for (const [clave, puntaje, esperado] of casos) {
