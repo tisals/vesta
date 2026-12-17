@@ -43,3 +43,9 @@
         Require all denied
     </FilesMatch>
 </IfModule>
+
+# Las respuestas de la app son dinamicas (sesion, alcance): LiteSpeed no debe
+# cachearlas. El plugin de cache de WordPress esta un nivel mas arriba.
+<IfModule LiteSpeed>
+    CacheLookup off
+</IfModule>
