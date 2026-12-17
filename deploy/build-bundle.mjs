@@ -101,6 +101,19 @@ function dirSizeMB(target) {
   return Math.round((total / 1024 / 1024) * 10) / 10;
 }
 
+function contarArchivos(target) {
+  let total = 0;
+  const walk = (d) => {
+    for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else total++;
+    }
+  };
+  if (fs.existsSync(target)) walk(target);
+  return total;
+}
+
 console.log('Armando el bundle de Vesta...\n');
 
 fs.rmSync(INPUT, { recursive: true, force: true });
@@ -142,21 +155,28 @@ if (NO_ZIP) {
   process.exit(0);
 }
 
-// 4. composer install + zip, dentro del container (fs Linux).
+// 4. composer install + copia de la app completa al host.
+//
+// El entregable es una CARPETA (`dist/vesta/`), lista para copiar al hosting
+// tal cual: ni zip ni descomprimir. El `composer install` y el `vendor/` se
+// arman en el fs del container (rapido) y despues se copia el arbol al host.
+//
+// Con --zip se arma ademas un .zip (un solo archivo, comodo para FTP lento),
+// pero es opcional: la carpeta es la forma normal de subir.
 const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 const zipName = `vesta-cloud-${stamp}.zip`;
 const zipPath = path.join(OUT, zipName);
-fs.rmSync(zipPath, { force: true });
+const DEST = path.join(OUT, 'vesta');
 
-console.log('  [4/4] composer install --no-dev + zip (dentro del container)...');
+console.log('  [4/5] composer install --no-dev (dentro del container)...');
 const shell = [
   'set -e',
   'mkdir -p /work',
   'cp -a /in/. /work/',
   'cd /work/vesta',
   'composer install --no-dev --optimize-autoloader --no-interaction --no-progress --no-scripts',
-  'cd /work',
-  `php /tools/make-zip.php /out/${zipName} /work`,
+  'rm -rf /out/vesta',
+  'cp -a /work/vesta /out/vesta',
 ].join(' && ');
 
 run('docker', [
@@ -170,7 +190,43 @@ run('docker', [
   'sh', '-c', shell,
 ]);
 
+// Verificacion: la carpeta tiene que estar completa.
+const esenciales = [
+  'public/index.php',
+  'public/.htaccess',
+  '.htaccess',
+  'env.production.example',
+  'src/SsoAuth.php',
+  'vendor/autoload.php',
+];
+const faltan = esenciales.filter((rel) => !fs.existsSync(path.join(DEST, rel)));
+if (faltan.length > 0) {
+  fail(`la carpeta salio incompleta (faltan: ${faltan.join(', ')})`);
+}
+
+console.log('  [5/5] verificacion de la carpeta: ok');
+
+let zipHecho = null;
+if (args.includes('--zip')) {
+  console.log('\n  armando tambien el zip (opcional)...');
+  const shellZip = [
+    'set -e',
+    'rm -rf /work2 && mkdir -p /work2',
+    'cp -a /out/vesta /work2/vesta',
+    'php /tools/make-zip.php /out/' + zipName + ' /work2',
+  ].join(' && ');
+  run('docker', [
+    'run', '--rm',
+    '-v', `${TOOLS}:/tools:ro`,
+    '-v', `${OUT}:/out`,
+    COMPOSER_IMAGE,
+    'sh', '-c', shellZip,
+  ]);
+  zipHecho = zipPath;
+}
+
 console.log('\nBundle listo:');
-console.log(`  zip:    ${zipPath} (${dirSizeMB(zipPath)} MB)`);
-console.log(`  input:  ${INPUT} (el arbol sin vendor, para inspeccion)`);
-console.log('\nAntes de subir, lee DEPLOY.md (dentro del bundle).');
+console.log(`  carpeta: ${DEST}  (${dirSizeMB(DEST)} MB, ${contarArchivos(DEST)} archivos)`);
+if (zipHecho) console.log(`  zip:     ${zipHecho} (${dirSizeMB(zipHecho)} MB)`);
+console.log('\nPara subir: copia el contenido de esa carpeta en public_html/vesta/ del hosting.');
+console.log('Antes de subir, lee DEPLOY.md (dentro de la carpeta).');

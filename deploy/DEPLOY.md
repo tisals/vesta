@@ -10,7 +10,7 @@ el code contra Mercury.
 
 ---
 
-## 1. Que hay en el bundle
+## 1. Que hay en la carpeta
 
 ```
 vesta/                      <- la "home" de la microapp (subir esto al hosting)
@@ -52,13 +52,26 @@ Si el `.env` quedara dentro del document root, quedaria expuesto por web.
    node deploy/build-bundle.mjs
    ```
 
-   Sale `deploy/dist/vesta-cloud-<timestamp>.zip` con `vendor/` de produccion.
+   Sale `deploy/dist/vesta/`: una CARPETA con todo (app + `vendor/` de
+   produccion). Se copia al hosting tal cual: ni zip ni descomprimir.
 
-2. Subir el zip por FTP/SFTP al home del usuario y descomprimirlo (File Manager
-   del panel o `unzip`). Queda `~/vesta/`.
+2. Copiar el **contenido** de `deploy/dist/vesta/` a `public_html/vesta/` del
+   hosting (con el File Manager del panel o por FTP). Queda:
+
+   ```
+   public_html/vesta/
+     .htaccess              <- guard del runtime
+     env.production.example <- plantilla del .env
+     public/                <- EL DOCUMENT ROOT del subdominio
+     src/  vendor/  composer.*  secrets/  storage/
+   ```
+
+   Si el File Manager no bajan 38k archivos, la alternativa es
+   `node deploy/build-bundle.mjs --zip`, que deja un `.zip` con lo mismo
+   (descomprimir en el hosting, en `public_html/`, y queda `public_html/vesta/`).
 
 3. En el panel, crear el subdominio `vesta` y apuntar su **document root** a
-   `~/vesta/public`. Si el panel no deja cambiar el document root del
+   `public_html/vesta/public`. Si el panel no deja cambiar el document root del
    subdominio, mover el contenido a mano:
 
    ```bash
