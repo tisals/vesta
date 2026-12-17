@@ -137,6 +137,23 @@ body {
 .app-header button.boton:hover { background: rgba(255, 255, 255, 0.14); }
 .app-header button.boton:disabled { opacity: 0.65; cursor: progress; }
 
+/* El ícono del header (flecha circular) recarga los datos de la hoja. */
+.app-header button.boton.icono {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.app-header button.boton.icono.girando { animation: girar 0.9s linear infinite; }
+
+@keyframes girar {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 /* -------------------------------------------------------------------- tabs -- */
 
 .tabs {

@@ -81,6 +81,8 @@ final class ResultadosService
         $colEvaluacion = self::buscarColumna($normalizados, static fn(string $n): bool => $n === 'evaluacion_id' || $n === 'evaluacion');
         $colPartA = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'numero de participantes') && str_contains($n, 'forma a'));
         $colPartB = self::buscarColumna($normalizados, static fn(string $n): bool => str_contains($n, 'numero de participantes') && str_contains($n, 'forma b'));
+        // La fecha de la tabulacion de cada fila (la hoja la trae al final).
+        $colFecha = self::buscarColumna($normalizados, static fn(string $n): bool => $n === 'fecha');
 
         $columnasGauge = [];
         foreach (self::GAUGE_PUNTAJE as $clave => $palabras) {
@@ -249,6 +251,7 @@ final class ResultadosService
                 'dimension' => $dim,
                 'evaluacion' => $evaluacionFila,
                 'entidad' => $entidadDeEvaluacion[$evaluacionFila] ?? '',
+                'fecha' => $colFecha === null ? '' : trim((string)($fila[$colFecha] ?? '')),
                 'participantesA' => $partA,
                 'participantesB' => $partB,
                 'aplicadas' => $aplicadas,
@@ -270,17 +273,6 @@ final class ResultadosService
         if ($sinEntidad > 0) {
             $notas[] = $sinEntidad . ' fila(s) de la tabulación quedaron fuera: no se pudo resolver la '
                 . 'entidad de su evaluación (el join evaluación → entidad).';
-        }
-
-        $inactivosDeLaEvaluacion = 0;
-        foreach ($porEvaluacion[$evaluacion] ?? [] as $emp) {
-            if ((string)($emp['estado'] ?? '') === '2') {
-                $inactivosDeLaEvaluacion++;
-            }
-        }
-        if ($inactivosDeLaEvaluacion > 0) {
-            $notas[] = 'Los inactivos (Estado=2) no son los retirados del cliente: esos llegan con la '
-                . 'tabulación externa, que todavía no está.';
         }
 
         $entidades = array_keys($entidadesSet);
