@@ -561,12 +561,51 @@ $router->post('/api/correcciones', $protegido(function () use ($factory, $root, 
 }));
 
 // -------------------------------------------------------------- la pagina ----
+/**
+ * ¿Hay que mandarlo a la pantalla de login antes de mostrar la PWA?
+ *
+ * Con el login temporal prendido y sin sesion, la respuesta correcta es el
+ * login: mandarlo a la PWA obliga a que el JS de la app descubra el 401 y
+ * reingrese (parpadeo, y si el service worker sirve el shell cacheado, el
+ * usuario queda trabado en una pantalla sin salida). La redireccion la hace
+ * el servidor, no el navegador.
+ */
+$debeIrAlLogin = static function (): bool {
+    if (!App\SsoAuth::loginTemporalHabilitado() || !App\SsoAuth::estaHabilitado()) {
+        return false;
+    }
+    return App\SsoAuth::identidad() === null;
+};
+
 // La raiz lleva a la PWA (el producto de lectura). Antes servia aqui el shell
 // viejo, y como estaba protegido devolvia un 401 en JSON al abrir el dominio
-// sin sesion: el usuario veia un JSON, no la app. La PWA si sabe reingresar
-// por el hub cuando no hay sesion (401 + loginUrl).
-$router->get('/', function (): void {
-    header('Location: /pwa/', true, 302);
+// sin sesion: el usuario veia un JSON, no la app.
+$router->get('/', function () use ($debeIrAlLogin): void {
+    $destino = $debeIrAlLogin() ? App\SsoAuth::loginUrl('/pwa/') : '/pwa/';
+    header('Location: ' . $destino, true, 302);
+});
+
+/**
+ * La PWA se sirve desde aca (y no como archivo estatico) para poder mandarle
+ * al login a quienTodavía no tiene sesion.
+ */
+$router->get('/pwa', function () use ($debeIrAlLogin): void {
+    if ($debeIrAlLogin()) {
+        header('Location: ' . App\SsoAuth::loginUrl('/pwa/'), true, 302);
+        return;
+    }
+    /*
+     * Sin barra final, los assets relativos de la PWA (css, js, manifiesto)
+     * se resolverian contra la raiz y la app quedaria sin estilo. Se manda a
+     * la forma canonica.
+     */
+    $ruta = (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? '/pwa/'), PHP_URL_PATH) ?: '/pwa/');
+    if (!str_ends_with($ruta, '/')) {
+        header('Location: /pwa/', true, 302);
+        return;
+    }
+    header('Content-Type: text/html; charset=utf-8');
+    readfile(__DIR__ . '/pwa/index.html');
 });
 
 // El shell viejo ("Control de Asistencias": las listas en papel contra la
