@@ -194,6 +194,11 @@ def main():
         # server nunca queda con una version vieja del front controller.
         sftp_put(client, os.path.join(REPO, "backend", "public", "index.php"),
                  "%s/public/index.php" % app_home)
+        # El bundle estatico de la PWA tambien va desde el repo: sin esto, un
+        # cambio en la PWA (un boton, un filtro) se quedaba en el bundle y el
+        # servidor servia la version vieja.
+        sftp_put_tree(client, os.path.join(REPO, "backend", "public"),
+                      "%s/public" % app_home)
         for rel in ("src",):
             # Desde el repo, NO desde el bundle: el bundle es una copia y ya
             # paso que subio un SsoAuth.php viejo (el fix de `permitidos`

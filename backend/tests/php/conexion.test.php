@@ -182,6 +182,17 @@ try {
     Prueba::afirmar(false, 'un snapshot corrupto no debe romper: ' . $e->getMessage());
 }
 
+/*
+ * Purgar el snapshot: es lo que hace el boton "Actualizar datos" cuando el
+ * operador agregado filas a la hoja y quiere verlas ya (sin esperar el TTL).
+ */
+$antes = $interna->lecturas;
+$borrados = $cache->purgar();
+Prueba::afirmar($borrados > 0, 'purgar borra los snapshots que habia');
+Prueba::igual(0, count(glob($dir . '/*.json')), 'y no queda ningun snapshot en disco');
+$cache->leer('Empleados');
+Prueba::igual($antes + 1, $interna->lecturas, 'despues de purgar, la lectura va a la fuente');
+
 foreach (glob($dir . '/*.json') ?: [] as $f) {
     unlink($f);
 }

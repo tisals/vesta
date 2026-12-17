@@ -320,6 +320,7 @@ function iniciar() {
     resultadosVm: null,
     cargandoResultados: false,
     alcance: null,
+    identidad: null,
   };
 
   const apiBase = () => resolverApiBase(
@@ -394,8 +395,8 @@ function iniciar() {
 
   // ----------------------------------------------------------- evaluación --
 
-  async function cargarEvaluaciones() {
-    const datos = await pedir('evaluaciones', {});
+  async function cargarEvaluaciones(refrescar = false) {
+    const datos = await pedir('evaluaciones', refrescar ? { refrescar: '1' } : {});
     estado.evaluaciones = Array.isArray(datos.evaluaciones) ? datos.evaluaciones : [];
     const select = $('#f-evaluacion');
     select.textContent = '';
@@ -465,6 +466,8 @@ function iniciar() {
     try {
       const me = await pedir('me');
       estado.alcance = me.alcance || null;
+      estado.identidad = me.identidad || null;
+      pintarUsuario(estado.identidad);
       const aviso = avisoDeAlcance(estado.alcance);
       if (aviso) {
         mostrarAviso(aviso, true);
@@ -477,11 +480,35 @@ function iniciar() {
     }
   }
 
-  async function cargarCobertura() {
+  /** El header muestra quién está conectado (los datos que devuelve /api/me). */
+  function pintarUsuario(identidad) {
+    const nodo = $('#usuario-correo');
+    const boton = $('#btn-salir');
+    if (!nodo) return;
+    const usuario = identidad?.usuario || {};
+    const correo = String(usuario.email || '').trim();
+    const nombre = String(usuario.nombre || usuario.name || '').trim();
+    const etiqueta = nombre ? `${nombre} · ${correo}` : correo;
+    if (!etiqueta) {
+      nodo.hidden = true;
+      if (boton) boton.hidden = true;
+      return;
+    }
+    nodo.textContent = etiqueta;
+    nodo.title = `Sesión de ${correo}`;
+    nodo.hidden = false;
+    if (boton) boton.hidden = false;
+  }
+
+  async function cargarCobertura(refrescar = false) {
     if (!estado.evaluacion || estado.cargando) return;
     estado.cargando = true;
     try {
-      const datos = await pedir('cobertura', { evaluacion: estado.evaluacion, ...estado.filtros });
+      const datos = await pedir('cobertura', {
+        evaluacion: estado.evaluacion,
+        ...estado.filtros,
+        ...(refrescar ? { refrescar: '1' } : {}),
+      });
       estado.datos = datos;
       ocultarAviso();
       pintar(datos);
@@ -822,13 +849,14 @@ function iniciar() {
     if (aviso) aviso.hidden = true;
   }
 
-  async function cargarResultados() {
+  async function cargarResultados(refrescar = false) {
     if (!estado.evaluacion || estado.cargandoResultados) return;
     estado.cargandoResultados = true;
     try {
       const entidadRes = ($('#f-res-entidad')?.value || $('#f-entidad')?.value || '').trim();
       const params = { evaluacion: estado.evaluacion };
       if (entidadRes) params.entidad = entidadRes;
+      if (refrescar) params.refrescar = '1';
       const datos = await pedir('resultados', params);
       estado.resultadosVm = normalizarResultados(datos);
       ocultarAvisoRes();
@@ -1197,6 +1225,44 @@ function iniciar() {
 
   $('#btn-res-aplicar').addEventListener('click', () => {
     cargarResultados();
+  });
+
+  /* Salir: el backend borra la sesión y devuelve al login (o al hub). */
+  $('#btn-salir')?.addEventListener('click', () => {
+    window.location.href = '/sso/logout';
+  });
+
+  /*
+   * "Actualizar datos": el operador acaba de cambiar la hoja (agregó filas) y
+   * los filtros siguen mostrando lo viejo, porque el snapshot en disco vive
+   * un TTL. Este botón pide el dato con `refrescar=1`: el server borra el
+   * snapshot y lee la hoja de verdad antes de responder.
+   */
+  function marcarActualizando(id, activo) {
+    const boton = $(id);
+    if (!boton) return;
+    boton.disabled = activo;
+    boton.textContent = activo ? 'Actualizando…' : 'Actualizar datos';
+  }
+
+  $('#btn-datos')?.addEventListener('click', async () => {
+    marcarActualizando('#btn-datos', true);
+    try {
+      await cargarEvaluaciones(true);
+      await cargarCobertura(true);
+      await cargarResultados(true);
+    } finally {
+      marcarActualizando('#btn-datos', false);
+    }
+  });
+
+  $('#btn-res-datos')?.addEventListener('click', async () => {
+    marcarActualizando('#btn-res-datos', true);
+    try {
+      await cargarResultados(true);
+    } finally {
+      marcarActualizando('#btn-res-datos', false);
+    }
   });
 
   function poblarDimensionesMapa() {
