@@ -8,24 +8,28 @@
  *     Muy Alto, Crítico. Son los mismos colores que el velocímetro, así que
  *     el heat map y el gauge hablan el mismo idioma.
  *
- *  2. Los LÍMITES de cada dimensión y forma. Hoy viven en el panel de estilos
- *     de Looker Studio (no en código), y por eso no hay forma de reproducirlos
- *     sin esa pantalla. Acá se consolidan con la procedencia de cada número.
+ *  2. Los LÍMITES de cada dimensión y forma: los cortes con los que el nivel
+ *     de riesgo cambia de banda, por factor y forma.
  *
  * Lo que la app usa para pintar es el NIVEL que ya viene en el dato
- * (`resultados` trae "nivel de riesgo" por dimensión). Los límites se usan para
- * la leyenda del gauge y para verificar, no para decidir el nivel.
+ * (`resultados` trae "nivel de riesgo" por dimensión). Los límites pintan las
+ * bandas del gauge y su leyenda: si el corte no es el de la tabla, la banda
+ * donde cae la aguja NO es la del nivel que muestra la insignia, y el gauge se
+ * contradice. Por eso los límites tienen que ser los de la tabla oficial.
  *
  * PROCEDENCIA de cada valor:
- *   - 'res2764'  : baremos oficiales de la Resolución 2764, ya presentes en
- *                  Benchmark BRP/index.html (BAREMOS_BRP). Son de 4 bandas para
- *                  intra y extra, y de 5 para el estrés.
- *   - 'looker'   : los que tiene hoy el dashboard de Looker, leídos de las
- *                  leyendas de los velocímetros. Son de 5 bandas.
- *   - 'pendiente': todavía sin confirmar contra el panel de estilos de Looker.
+ *   - 'res2764'  : tabla oficial del baremo (Resolución 2764 de 2022).
+ *   - 'tabla 33' : "Baremos para el puntaje total del cuestionario de factores
+ *                   de riesgo psicosocial intralaboral (formas A y B)", pág. 87
+ *                   del Manual general de la Batería.
+ *   - 'hoja'     : corte derivado de la clasificación de la plataforma (la
+ *                   columna "nivel de riesgo" de la tabulación); falta
+ *                   confirmarlo contra la tabla oficial (está en la parte 2
+ *                   del documento).
+ *   - 'pendiente': todavía sin confirmar contra la tabla oficial.
  *
- * Cuando se confirme el panel de estilos, se cambia 'pendiente' por 'looker' y
- * se ajustan los límites. No se tocan los colores: son los del gauge.
+ * Las bandas: intralaboral y estrés tienen CINCO (el último tope es el "muy
+ * alto"); el extralaboral tiene CUATRO (su tabla oficial no tiene "muy alto").
  */
 
 /** Escala de 6 niveles. El orden es ascendente por límite. */
@@ -81,6 +85,19 @@ export function etiquetaDeNivel(nivel) {
  *
  * `limites` son los topes superiores de cada banda, en orden ascendente.
  * `etiquetas` son las etiquetas de las bandas que el baremo declara.
+ *
+ * PROCEDENCIA de cada valor:
+ *   - 'res2764'   : tabla oficial del baremo (Resolución 2764 de 2022).
+ *   - 'tabla 33'  : "Baremos para el puntaje total del cuestionario de factores
+ *                   de riesgo psicosocial intralaboral (formas A y B)" (pág. 87
+ *                   del Manual general de la Batería).
+ *   - 'looker'    : leído del panel de estilos de Looker Studio, sin confirmar.
+ *   - 'hoja'      : derivado de la clasificación de la plataforma (la columna
+ *                   "nivel de riesgo" de la tabulación).
+ *
+ * Las bandas: intralaboral y estrés tienen CINCO (el último tope es el "muy
+ * alto"); extralaboral tiene CUATRO (no hay "muy alto" en su tabla oficial) y
+ * por eso su último tope es el 100 de la escala.
  */
 export const BAREMOS = {
   estresA: {
@@ -94,40 +111,25 @@ export const BAREMOS = {
     etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
   },
   intralaboralA: {
-    dimension: 'intralaboral', forma: 'A', fuente: 'looker', pendiente: true,
-    limites: [10.7, 18.0, 23.5, 30.8, 100],
+    dimension: 'intralaboral', forma: 'A', fuente: 'tabla 33', pendiente: false,
+    limites: [19.7, 25.8, 31.5, 38.0, 100],
     etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
   },
   intralaboralB: {
-    dimension: 'intralaboral', forma: 'B', fuente: 'looker', pendiente: true,
-    limites: [9.9, 16.2, 21.3, 28.4, 100],
+    dimension: 'intralaboral', forma: 'B', fuente: 'tabla 33', pendiente: false,
+    limites: [20.6, 26.0, 31.2, 38.7, 100],
     etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
   },
   extralaboralA: {
-    dimension: 'extralaboral', forma: 'A', fuente: 'looker', pendiente: true,
-    limites: [11.4, 17.7, 22.7, 28.5, 100],
-    etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
+    dimension: 'extralaboral', forma: 'A', fuente: 'res2764', pendiente: false,
+    limites: [11.3, 16.9, 22.5, 100],
+    etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto'],
   },
   extralaboralB: {
-    dimension: 'extralaboral', forma: 'B', fuente: 'looker', pendiente: true,
-    limites: [11.4, 17.7, 22.7, 28.5, 100],
-    etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
+    dimension: 'extralaboral', forma: 'B', fuente: 'hoja', pendiente: true,
+    limites: [11.4, 17.7, 23.4, 100],
+    etiquetas: ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto'],
   },
-};
-
-/**
- * Baremos oficiales de la Resolución 2764 para los totales (4 bandas para
- * intra y extra, 5 para el estrés). Están en Benchmark BRP/index.html y son
- * los que reproducen el nivel que trae el dato: 28,5 en intralaboral A cae en
- * "Riesgo Medio" con 19,7 / 25,8 / 31,5.
- */
-export const BAREMOS_RES2764 = {
-  intralaboralA: { bajo: 19.7, medio: 25.8, alto: 31.5 },
-  intralaboralB: { bajo: 20.6, medio: 26.0, alto: 31.2 },
-  extralaboralA: { bajo: 11.3, medio: 16.9, alto: 22.5 },
-  extralaboralB: { bajo: 12.1, medio: 16.0, alto: 21.5 },
-  estresA: { bajo: 12.6, medio: 17.7, alto: 25.0 },
-  estresB: { bajo: 11.8, medio: 17.0, alto: 23.4 },
 };
 
 /** Las 6 dimensiones de los gauges, en el orden de las columnas del heat map. */

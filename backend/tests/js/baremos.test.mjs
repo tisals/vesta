@@ -13,7 +13,6 @@ import assert from 'node:assert/strict';
 import {
   NIVELES,
   BAREMOS,
-  BAREMOS_RES2764,
   DIMENSIONES_GAUGE,
   normalizarNivel,
   colorDeNivel,
@@ -88,14 +87,71 @@ test('los limites de cada baremo estan ordenados', () => {
 
 test('los baremos oficiales tienen las 6 dimensiones con forma', () => {
   for (const d of DIMENSIONES_GAUGE) {
-    assert.ok(BAREMOS_RES2764[d.key], `falta el baremo oficial de ${d.key}`);
+    assert.ok(BAREMOS[d.key], `falta el baremo oficial de ${d.key}`);
   }
 });
 
 test('el baremo oficial clasifica 28,5 en intralaboral A como Medio', () => {
   // Es el caso que aparece en la fila de resultados de AvVillas: el dato trae
   // "Riesgo Medio" para 28,5 en intralaboral A.
-  const b = BAREMOS_RES2764.intralaboralA;
-  const nivel = 28.5 <= b.bajo ? 'MUY_BAJO' : 28.5 <= b.medio ? 'BAJO' : 28.5 <= b.alto ? 'MEDIO' : 'ALTO';
-  assert.equal(nivel, 'MEDIO');
+  assert.equal(nivelPorPuntaje('intralaboralA', 28.5), 'MEDIO');
+});
+
+test('los cortes del intralaboral son los de la tabla 33 del manual', () => {
+  // Tabla 33: forma A 0,0-19,7 | 19,8-25,8 | 25,9-31,5 | 31,6-38,0 | 38,1-100
+  //           forma B 0,0-20,6 | 20,7-26,0 | 26,1-31,2 | 31,3-38,7 | 38,8-100
+  assert.deepEqual(BAREMOS.intralaboralA.limites, [19.7, 25.8, 31.5, 38.0, 100]);
+  assert.deepEqual(BAREMOS.intralaboralB.limites, [20.6, 26.0, 31.2, 38.7, 100]);
+
+  assert.equal(nivelPorPuntaje('intralaboralA', 19.7), 'MUY_BAJO');
+  assert.equal(nivelPorPuntaje('intralaboralA', 19.8), 'BAJO');
+  assert.equal(nivelPorPuntaje('intralaboralA', 25.9), 'MEDIO');
+  assert.equal(nivelPorPuntaje('intralaboralA', 31.6), 'ALTO');
+  assert.equal(nivelPorPuntaje('intralaboralA', 38.1), 'MUY_ALTO');
+
+  assert.equal(nivelPorPuntaje('intralaboralB', 20.6), 'MUY_BAJO');
+  assert.equal(nivelPorPuntaje('intralaboralB', 20.7), 'BAJO');
+  assert.equal(nivelPorPuntaje('intralaboralB', 26.1), 'MEDIO');
+  assert.equal(nivelPorPuntaje('intralaboralB', 31.3), 'ALTO');
+  assert.equal(nivelPorPuntaje('intralaboralB', 38.8), 'MUY_ALTO');
+});
+
+test('el extralaboral tiene cuatro bandas (su tabla no tiene "muy alto")', () => {
+  assert.equal(BAREMOS.extralaboralA.limites.length, 4);
+  assert.equal(BAREMOS.extralaboralB.limites.length, 4);
+  assert.equal(BAREMOS.extralaboralA.etiquetas.length, 4);
+
+  assert.equal(nivelPorPuntaje('extralaboralA', 11.3), 'MUY_BAJO');
+  assert.equal(nivelPorPuntaje('extralaboralA', 11.4), 'BAJO');
+  assert.equal(nivelPorPuntaje('extralaboralA', 17.0), 'MEDIO');
+  assert.equal(nivelPorPuntaje('extralaboralA', 22.6), 'ALTO');
+  // Con cuatro bandas no hay "muy alto": un puntaje alto sigue siendo alto.
+  assert.equal(nivelPorPuntaje('extralaboralA', 28.6), 'ALTO');
+});
+
+test('las bandas del gauge reproducen el nivel que trae la plataforma', () => {
+  // Muestra real de la tabulación de AvVillas (puntaje, nivel de la hoja):
+  // el baremo tiene que clasificarlo en el MISMO nivel.
+  const casos = [
+    ['intralaboralA', 15.8, 'MUY_BAJO'],
+    ['intralaboralA', 20.6, 'BAJO'],
+    ['intralaboralA', 26.6, 'MEDIO'],
+    ['intralaboralA', 32.7, 'ALTO'],
+    ['intralaboralA', 41.1, 'MUY_ALTO'],
+    ['intralaboralB', 20.6, 'MUY_BAJO'],
+    ['intralaboralB', 26.3, 'MEDIO'],
+    ['intralaboralB', 39.1, 'MUY_ALTO'],
+    ['extralaboralA', 11.3, 'MUY_BAJO'],
+    ['extralaboralA', 16.5, 'BAJO'],
+    ['extralaboralA', 19.5, 'MEDIO'],
+    ['extralaboralA', 25.0, 'ALTO'],
+    ['extralaboralB', 14.9, 'BAJO'],
+    ['extralaboralB', 19.6, 'MEDIO'],
+    ['extralaboralB', 25.5, 'ALTO'],
+    ['estresA', 19.2, 'ALTO'],
+    ['estresB', 11.8, 'BAJO'],
+  ];
+  for (const [clave, puntaje, esperado] of casos) {
+    assert.equal(nivelPorPuntaje(clave, puntaje), esperado, `${clave} con ${puntaje}`);
+  }
 });

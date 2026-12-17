@@ -22,6 +22,20 @@ final class Baremos
     /**
      * Límites por dimensión y forma. `limites` son los topes superiores de cada
      * banda, en orden ascendente; `etiquetas`, las bandas que el baremo declara.
+     *
+     * PROCEDENCIA:
+     *  - 'res2764'   : la tabla oficial del baremo (Resolución 2764 de 2022).
+     *  - 'tabla 33'  : "Baremos para el puntaje total del cuestionario de
+     *                  factores de riesgo psicosocial intralaboral (formas A y B)"
+     *                  (pág. 87 del Manual general de la Batería).
+     *  - 'looker'    : leído del panel de estilos de Looker Studio, SIN
+     *                  confirmar contra la tabla oficial.
+     *  - 'hoja'      : derivado de la propia clasificación de la plataforma
+     *                  (la columna "nivel de riesgo" de la tabulación).
+     *
+     * Las bandas: el intralaboral y el estrés tienen CINCO (el último tope es
+     * el "muy alto"); el extralaboral tiene CUATRO (no existe "muy alto" en la
+     * tabla oficial), y por eso su último tope es el 100 de la escala.
      */
     public const BAREMOS = [
         'estresA' => [
@@ -35,24 +49,24 @@ final class Baremos
             'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
         ],
         'intralaboralA' => [
-            'dimension' => 'intralaboral', 'forma' => 'A', 'fuente' => 'looker', 'pendiente' => true,
-            'limites' => [10.7, 18.0, 23.5, 30.8, 100.0],
+            'dimension' => 'intralaboral', 'forma' => 'A', 'fuente' => 'tabla 33', 'pendiente' => false,
+            'limites' => [19.7, 25.8, 31.5, 38.0, 100.0],
             'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
         ],
         'intralaboralB' => [
-            'dimension' => 'intralaboral', 'forma' => 'B', 'fuente' => 'looker', 'pendiente' => true,
-            'limites' => [9.9, 16.2, 21.3, 28.4, 100.0],
+            'dimension' => 'intralaboral', 'forma' => 'B', 'fuente' => 'tabla 33', 'pendiente' => false,
+            'limites' => [20.6, 26.0, 31.2, 38.7, 100.0],
             'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
         ],
         'extralaboralA' => [
-            'dimension' => 'extralaboral', 'forma' => 'A', 'fuente' => 'looker', 'pendiente' => true,
-            'limites' => [11.4, 17.7, 22.7, 28.5, 100.0],
-            'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
+            'dimension' => 'extralaboral', 'forma' => 'A', 'fuente' => 'res2764', 'pendiente' => false,
+            'limites' => [11.3, 16.9, 22.5, 100.0],
+            'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto'],
         ],
         'extralaboralB' => [
-            'dimension' => 'extralaboral', 'forma' => 'B', 'fuente' => 'looker', 'pendiente' => true,
-            'limites' => [11.4, 17.7, 22.7, 28.5, 100.0],
-            'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto', 'Riesgo Muy Alto'],
+            'dimension' => 'extralaboral', 'forma' => 'B', 'fuente' => 'hoja', 'pendiente' => true,
+            'limites' => [11.4, 17.7, 23.4, 100.0],
+            'etiquetas' => ['Sin riesgo o riesgo despreciable', 'Riesgo Bajo', 'Riesgo Medio', 'Riesgo Alto'],
         ],
     ];
 
