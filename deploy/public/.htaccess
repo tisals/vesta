@@ -23,6 +23,14 @@ DirectoryIndex index.php
     RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
+# La PWA es un modulo ES: el navegador exige el MIME de JavaScript para los
+# <script type="module"> (chequeo estricto de MIME). LiteSpeed no conoce la
+# extension .mjs y la sirve como application/octet-stream: el navegador RECHAZA
+# el modulo, la PWA no arranca y el selector de evaluaciones queda vacio.
+<IfModule mod_mime.c>
+    AddType text/javascript .mjs
+</IfModule>
+
 # El service worker nunca se cachea: el navegador lo refresca solo y una copia
 # vieja rompe el bundle de la PWA.
 <IfModule mod_headers.c>
