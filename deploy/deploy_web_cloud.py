@@ -192,13 +192,16 @@ def main():
         sftp_put(client, os.path.join(REPO, "backend", "public", "index.php"),
                  "%s/public/index.php" % app_home)
         for rel in ("src",):
-            sftp_put_tree(client, os.path.join(LOCAL_BUNDLE, rel), "%s/src" % app_home)
+            # Desde el repo, NO desde el bundle: el bundle es una copia y ya
+            # paso que subio un SsoAuth.php viejo (el fix de `permitidos`
+            # quedo en el repo y en el server seguia leyendo `nits`).
+            sftp_put_tree(client, os.path.join(REPO, "backend", rel), "%s/src" % app_home)
         # Archivos que se quedaron viejos (renombres): se borran del server.
         for stale in ("src/CrmCliente.php",):
             run(client, "rm -f %s/%s" % (app_home, stale))
         log("  [2/5] codigo sincronizado (.htaccess, public/index.php, src/)")
 
-    # 3. configuracion de produccion (secreto del broker + hosts) ---------
+    # 3. configuracion de produccion (secreto del broker + hosts + Google) ----
     if not args.dry_run:
         set_env_value(client, "%s/.env" % app_home, "SSO_JWT_SECRET", local_secret())
         # OJO con el nombre: el host del tunel es `mercury` (con y), NO
@@ -208,10 +211,45 @@ def main():
         # La app ya no habla con el CRM (el alcance se lo pide al gateway), asi
         # que el CRM_BASE_URL sobra y confunde: se borra del .env.
         run(client, "sed -i '/^CRM_BASE_URL=/d' %s/.env" % app_home)
-        log("  [3/5] .env: secreto del broker + host del gateway (mercury)")
+
+        # La capa de datos: las hojas de Google. Los IDs son los mismos que en
+        # dev (la misma planilla); el service account evita el consentimiento
+        # humano y los tokens que expiran.
+        set_env_value(client, "%s/.env" % app_home, "GOOGLE_SHEET_REGISTRO_ID",
+                      os.environ.get("VESTA_SHEET_REGISTRO_ID", "1mc6bj9UgiXl_W_a-cFWrxsNcwddykV0XOlhOgynfSOY"))
+        set_env_value(client, "%s/.env" % app_home, "GOOGLE_SHEET_MAESTRA_ID",
+                      os.environ.get("VESTA_SHEET_MAESTRA_ID", "1O52YsfF_YFCmkC1LYfDbIeKPpa87eC9gLobC9zFAiRw"))
+        set_env_value(client, "%s/.env" % app_home, "OAUTH_REDIRECT_URI",
+                      os.environ.get("VESTA_OAUTH_REDIRECT_URI", "https://vesta.tecnoinnsoft.com/auth/callback"))
+        if os.environ.get("VESTA_USE_SERVICE_ACCOUNT", "0") == "1":
+            set_env_value(client, "%s/.env" % app_home, "GOOGLE_APPLICATION_CREDENTIALS",
+                          "secrets/service-account.json")
+        else:
+            # OAuth con refresh token (sin consentimiento humano ni token que
+            # expire). El service account que habia esta MUERTO: su proyecto
+            # de Google fue borrado ("Project #461021783972 has been deleted").
+            run(client, "sed -i '/^GOOGLE_APPLICATION_CREDENTIALS=/d' %s/.env" % app_home)
+        log("  [3/5] .env: secreto del broker, host del gateway (mercury), hojas de Google")
 
     # 4. permisos -----------------------------------------------------------
     if not args.dry_run:
+        # Las credenciales de Google van al secrets/ del server (nunca al repo,
+        # nunca al document root).
+        secrets_dir = os.path.join(REPO, "backend", "secrets")
+        for nombre, remoto in (("service-account.json", "service-account.json"),
+                               ("service-account.json.bak", "service-account.json"),
+                               ("oauth-client.json", "oauth-client.json"),
+                               ("tokens.json", "tokens.json")):
+            local = os.path.join(secrets_dir, nombre)
+            if not os.path.exists(local):
+                continue
+            if remoto == "service-account.json" and os.path.exists(
+                    os.path.join(secrets_dir, "service-account.json")):
+                pass  # ya existe el bueno: no lo pises con el .bak
+            else:
+                sftp_put(client, local, "%s/secrets/%s" % (app_home, remoto))
+                run(client, "chmod 600 %s/secrets/%s" % (app_home, remoto))
+
         cmds = [
             "chmod 640 %s/.env" % app_home,
             "chmod 750 %s/secrets" % app_home,
@@ -220,7 +258,7 @@ def main():
         ]
         for cmd in cmds:
             run(client, cmd)
-        log("  [4/5] permisos: .env 640, secrets 750, storage 775")
+        log("  [4/5] permisos: .env 640, secrets 750, storage 775 (credenciales de Google subidas)")
 
     # 5. verificacion ------------------------------------------------------
     log("  [5/5] verificando que la app bootee en el server...")
