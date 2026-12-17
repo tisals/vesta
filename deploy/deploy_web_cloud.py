@@ -42,7 +42,7 @@ EXPECTED_FINGERPRINT = "SHA256:AcSYvwspLSe7An35NW4IEoCU076ktEiu0ELazN9UKqo"
 
 APP_HOME = "domains/tecnoinnsoft.com/public_html/vesta"
 VENDOR_TARBALL = os.path.join(HERE, "dist", "vesta-vendor.tar.gz")
-LOCAL_BUNDLE = os.path.join(HERE, "dist", "vesta")
+LOCAL_BUNDLE = os.path.join(HERE, "dist", "vesta")  # carpeta entregable (ver build-bundle.mjs)
 LOCAL_APP_ENV = os.path.abspath(os.path.join(REPO, "backend", ".env"))
 
 
@@ -185,8 +185,11 @@ def main():
 
     # 2. codigo de la app (.htaccess + public/ + src/) ----------------------
     if not args.dry_run:
-        sftp_put(client, os.path.join(LOCAL_BUNDLE, ".htaccess"), "%s/.htaccess" % app_home)
-        sftp_put(client, os.path.join(LOCAL_BUNDLE, "public", ".htaccess"), "%s/public/.htaccess" % app_home)
+        # Los .htaccess salen de SU FUENTE (deploy/public y deploy/runtime), no
+        # del bundle: el bundle es una copia y ya subio un .htaccess viejo (sin
+        # el MIME de .mjs, que hacia que la PWA no arrancara en el navegador).
+        sftp_put(client, os.path.join(HERE, "runtime", ".htaccess"), "%s/.htaccess" % app_home)
+        sftp_put(client, os.path.join(HERE, "public", ".htaccess"), "%s/public/.htaccess" % app_home)
         # El codigo de la app va desde el repo (el bundle es una copia): asi el
         # server nunca queda con una version vieja del front controller.
         sftp_put(client, os.path.join(REPO, "backend", "public", "index.php"),
