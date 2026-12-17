@@ -130,6 +130,26 @@ Prueba::igual(
     count($general['gauges']['estresA']['baremo']['etiquetas'] ?? []),
     'y las etiquetas de sus bandas para la leyenda'
 );
+Prueba::igual(
+    [19.7, 25.8, 31.5, 38.0, 100.0],
+    $general['gauges']['intralaboralA']['baremo']['limites'] ?? null,
+    'intralaboral A lleva los cortes de la tabla 33 del manual general'
+);
+Prueba::igual(
+    [20.6, 26.0, 31.2, 38.7, 100.0],
+    $general['gauges']['intralaboralB']['baremo']['limites'] ?? null,
+    'e intralaboral B los suyos'
+);
+Prueba::igual(
+    [11.3, 16.9, 22.5, 100.0],
+    $general['gauges']['extralaboralA']['baremo']['limites'] ?? null,
+    'el extralaboral tiene cuatro bandas: su tabla no tiene "muy alto"'
+);
+Prueba::igual(
+    4,
+    count($general['gauges']['extralaboralA']['baremo']['etiquetas'] ?? []),
+    'y sus cuatro etiquetas'
+);
 
 Prueba::grupo('puntaje vacío es sin dato, no cero');
 
