@@ -178,6 +178,7 @@ export function normalizarResultados(payload) {
         maestra: numero(fila.maestra),
         inactivos: numero(fila.inactivos),
         cobertura: numero(fila.cobertura),
+        fecha: texto(fila.fecha),
         gauges,
       };
     });
@@ -457,7 +458,6 @@ function iniciar() {
     if (estado.filtros.desde || estado.filtros.hasta) {
       partes.push(`periodo: ${estado.filtros.desde || 'inicio'} → ${estado.filtros.hasta || 'hoy'}`);
     }
-    if (estado.filtros.dimension) partes.push(`grupo: ${estado.filtros.dimension}`);
     el.textContent = partes.join(' · ');
   }
 
@@ -595,13 +595,12 @@ function iniciar() {
     marcarInsignia('#insignia-corte', corte ? `corte ${fechaCorta(corte)}` : '');
     $('#pie-fuente').textContent = payload?.fuente ? `Fuente: ${payload.fuente}` : '';
     $('#pie-actualizado').textContent = vm.fuentes.resultados.actualizadoEn
-      ? `Tabulación: ${fechaCorta(vm.fuentes.resultados.actualizadoEn)}`
-      : 'Tabulación: sin fecha';
+      ? `Datos leídos: ${fechaCorta(vm.fuentes.resultados.actualizadoEn)}`
+      : 'Datos leídos: sin fecha';
 
     pintarHistograma(vm.porDia);
     pintarCiudades(vm.porMunicipio);
     pintarGrupos(vm.porGrupo);
-    pintarNotas(vm.notas);
     poblarEntidades('#f-entidad', vm.entidades);
     poblarEntidades('#f-region', vm.filtrosDisponibles.region || []);
     poblarEntidades('#f-area-1', vm.filtrosDisponibles.area_1 || []);
@@ -769,23 +768,6 @@ function iniciar() {
     td.textContent = texto;
     tr.append(td);
     return tr;
-  }
-
-  function pintarNotas(notas) {
-    const lista = $('#notas');
-    const bloque = $('#bloque-notas');
-    if (!lista || !bloque) return;
-    lista.textContent = '';
-    if (!Array.isArray(notas) || notas.length === 0) {
-      $('#bloque-notas').hidden = true;
-      return;
-    }
-    $('#bloque-notas').hidden = false;
-    for (const nota of notas) {
-      const li = document.createElement('li');
-      li.textContent = nota;
-      lista.append(li);
-    }
   }
 
   /** El selector de ciudad se llena con lo que la API devolvió, sin inventar. */
@@ -1145,6 +1127,9 @@ function iniciar() {
     ponerKpi('#kpi-res-formaa', fila ? formatearEntero(fila.participantesA) : SIN_DATO);
     ponerKpi('#kpi-res-formab', fila ? formatearEntero(fila.participantesB) : SIN_DATO);
 
+    // La fecha de tabulacion de la fila elegida (la hoja la trae por fila).
+    marcarInsignia('#insignia-tabulacion', fila && fila.fecha ? `tabulación ${fila.fecha}` : '');
+
     const cobWrap = $('#gauge-cobertura-res');
     if (cobWrap) {
       cobWrap.textContent = '';
@@ -1194,13 +1179,6 @@ function iniciar() {
 
   // ---------------------------------------------------------------- cableado --
 
-  $('#btn-aplicar').addEventListener('click', () => {
-    estado.evaluacion = $('#f-evaluacion').value || estado.evaluacion;
-    estado.filtros = leerFiltros();
-    cargarCobertura();
-    cargarResultados();
-  });
-
   $('#btn-limpiar')?.addEventListener('click', () => {
     $('#f-entidad').value = '';
     $('#f-ciudad').value = '';
@@ -1216,14 +1194,18 @@ function iniciar() {
     cargarCobertura();
   });
 
+  /* La pestana de resultados tambien se limpia de filtros. */
+  $('#btn-res-limpiar')?.addEventListener('click', () => {
+    if ($('#f-res-entidad')) $('#f-res-entidad').value = '';
+    if ($('#f-res-dimension')) $('#f-res-dimension').value = '';
+    if ($('#f-res-grupo')) $('#f-res-grupo').value = '';
+    cargarResultados();
+  });
+
   $('#f-evaluacion').addEventListener('change', () => {
     estado.evaluacion = $('#f-evaluacion').value;
     estado.filtros = leerFiltros();
     cargarCobertura();
-    cargarResultados();
-  });
-
-  $('#btn-res-aplicar').addEventListener('click', () => {
     cargarResultados();
   });
 
@@ -1233,35 +1215,27 @@ function iniciar() {
   });
 
   /*
-   * "Actualizar datos": el operador acaba de cambiar la hoja (agregó filas) y
-   * los filtros siguen mostrando lo viejo, porque el snapshot en disco vive
-   * un TTL. Este botón pide el dato con `refrescar=1`: el server borra el
-   * snapshot y lee la hoja de verdad antes de responder.
+   * El ícono del header (flecha circular) es el "Actualizar datos": el
+   * operador acaba de cambiar la hoja (agregó filas) y los filtros siguen
+   * mostrando lo viejo, porque el snapshot en disco vive un TTL. El botón
+   * pide el dato con `refrescar=1`: el server borra el snapshot y lee la hoja
+   * de verdad antes de responder.
    */
-  function marcarActualizando(id, activo) {
-    const boton = $(id);
+  function marcarActualizando(activo) {
+    const boton = $('#btn-refrescar');
     if (!boton) return;
     boton.disabled = activo;
-    boton.textContent = activo ? 'Actualizando…' : 'Actualizar datos';
+    boton.classList.toggle('girando', activo);
   }
 
-  $('#btn-datos')?.addEventListener('click', async () => {
-    marcarActualizando('#btn-datos', true);
+  $('#btn-refrescar')?.addEventListener('click', async () => {
+    marcarActualizando(true);
     try {
       await cargarEvaluaciones(true);
       await cargarCobertura(true);
       await cargarResultados(true);
     } finally {
-      marcarActualizando('#btn-datos', false);
-    }
-  });
-
-  $('#btn-res-datos')?.addEventListener('click', async () => {
-    marcarActualizando('#btn-res-datos', true);
-    try {
-      await cargarResultados(true);
-    } finally {
-      marcarActualizando('#btn-res-datos', false);
+      marcarActualizando(false);
     }
   });
 

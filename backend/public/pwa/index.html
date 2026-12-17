@@ -28,7 +28,9 @@
     <div class="header-meta">
       <span class="insignia" id="insignia-fuente" hidden></span>
       <span class="insignia" id="insignia-corte" hidden></span>
+      <span class="insignia" id="insignia-tabulacion" hidden></span>
       <span class="usuario" id="usuario-correo" hidden></span>
+      <button class="boton icono" id="btn-refrescar" type="button" title="Actualizar datos" aria-label="Actualizar datos">&#8635;</button>
       <button class="boton" id="btn-salir" type="button" hidden>Salir</button>
     </div>
   </div>
@@ -95,9 +97,7 @@
             <select id="f-cargo"><option value="">Todos</option></select>
           </div>
           <div class="campo cob-accion-celda">
-            <button class="boton" id="btn-aplicar" type="button">Actualizar</button>
             <button class="boton secundario" id="btn-limpiar" type="button">Limpiar filtros</button>
-            <button class="boton secundario" id="btn-datos" type="button">Actualizar datos</button>
           </div>
         </div>
         <p class="ayuda" id="resumen-filtros"></p>
@@ -106,7 +106,7 @@
       <div class="cob-kpis">
         <div class="cob-kpis-top">
           <div class="tarjeta">
-            <p class="rotulo">Maestra</p>
+            <p class="rotulo">Maestra activos</p>
             <p class="valor" id="kpi-maestra">—</p>
             <p class="detalle" id="kpi-maestra-detalle">—</p>
           </div>
@@ -123,11 +123,6 @@
     </div>
 
     <div id="aviso-cobertura" class="estado" hidden></div>
-
-    <div class="bloque" id="bloque-notas" hidden>
-      <h2>Notas de la fuente</h2>
-      <ul class="notas" id="notas"></ul>
-    </div>
 
     <div class="bloque">
       <div class="mapa-cabecera">
@@ -202,15 +197,14 @@
           <select id="f-res-grupo"><option value="">Sin grupos</option></select>
         </div>
         <div class="acciones-filtro">
-          <button class="boton" id="btn-res-aplicar" type="button">Actualizar</button>
-          <button class="boton secundario" id="btn-res-datos" type="button">Actualizar datos</button>
+          <button class="boton secundario" id="btn-res-limpiar" type="button">Limpiar filtros</button>
         </div>
       </div>
 
       <div class="res-kpis">
         <div class="res-kpis-top">
           <div class="tarjeta">
-            <p class="rotulo">Maestra</p>
+            <p class="rotulo">Maestra activos</p>
             <p class="valor sin-dato" id="kpi-res-muestra">—</p>
           </div>
           <div class="tarjeta">
