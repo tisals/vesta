@@ -249,8 +249,154 @@ foreach ($porEntidad['filas'] as $fila) {
 Prueba::afirmar(isset($gruposEntidad['Vicepresidencia Comercial']), 'y los grupos de area siguen disponibles');
 Prueba::igual(2, $gruposEntidad['Vicepresidencia Comercial']['maestra'] ?? null, 'con la maestra del grupo');
 
-Prueba::grupo('la dimensión de la hoja ("Area 1") encuentra su campo en Empleados');
+/**
+ * Dimensión por ciudad: la tabulación escribe el nombre ("MEDELLÍN -
+ * ANTIOQUIA") y la hoja de empleados el código ("5001"). Sin el cruce, la
+ * población del grupo quedaría en "Sin dato".
+ */
+function conexionResultadosPorCiudad(): ConexionEnMemoria
+{
+    $encabezado = [...ENCABEZADOS_RESULTADOS, 'Evaluacion_id'];
+    return new ConexionEnMemoria([
+        'Empleados' => [
+            'encabezado' => ['id', 'Estado', 'Entidad', 'Area_1', 'Ciudad'],
+            'filas' => [
+                ['EV-A-1', '1', 'AvVillas', 'Grupo', '5001'],
+                ['EV-A-2', '1', 'AvVillas', 'Grupo', '5001'],
+                ['EV-A-3', '2', 'AvVillas', 'Grupo', '5001'],
+                ['EV-A-4', '1', 'AvVillas', 'Grupo', '11001'],
+            ],
+        ],
+        'Ciudades' => [
+            'encabezado' => ['cod_municipio', 'Municipio', 'Tipo_municipio', 'Cod_departamento', 'Departamento'],
+            'filas' => [
+                ['5001', 'MEDELLÍN', 'Municipio', '5', 'ANTIOQUIA'],
+                // Con punto: la tabulación escribe "BOGOTÁ D.C".
+                ['11001', 'BOGOTÁ. D.C.', 'Municipio', '11', 'BOGOTÁ. D.C.'],
+            ],
+        ],
+        'resultados' => [
+            'encabezado' => $encabezado,
+            'filas' => [
+                ['x', 'MEDELLÍN - ANTIOQUIA', '1', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Municipio', '', 'EV-A'],
+            ],
+        ],
+    ]);
+}
 
+/**
+ * El nombre de la ciudad escrito distinto: la hoja de ciudades pone
+ * "BOGOTÁ. D.C." y la tabulación "BOGOTÁ D.C".
+ */
+function conexionResultadosPorCiudadBogota(): ConexionEnMemoria
+{
+    $encabezado = [...ENCABEZADOS_RESULTADOS, 'Evaluacion_id'];
+    return new ConexionEnMemoria([
+        'Empleados' => [
+            'encabezado' => ['id', 'Estado', 'Entidad', 'Area_1', 'Ciudad'],
+            'filas' => [
+                ['EV-A-1', '1', 'AvVillas', 'Grupo', '11001'],
+                ['EV-A-2', '1', 'AvVillas', 'Grupo', '11001'],
+                ['EV-A-3', '1', 'AvVillas', 'Grupo', '5001'],
+            ],
+        ],
+        'Ciudades' => [
+            'encabezado' => ['cod_municipio', 'Municipio', 'Tipo_municipio', 'Cod_departamento', 'Departamento'],
+            'filas' => [
+                ['5001', 'MEDELLÍN', 'Municipio', '5', 'ANTIOQUIA'],
+                ['11001', 'BOGOTÁ. D.C.', 'Municipio', '11', 'BOGOTÁ. D.C.'],
+            ],
+        ],
+        'resultados' => [
+            'encabezado' => $encabezado,
+            'filas' => [
+                ['x', 'BOGOTÁ D.C', '1', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Municipio', '', 'EV-A'],
+            ],
+        ],
+    ]);
+}
+
+/**
+ * Tabulación con la columna `Evaluacion_id` (la hoja real la tiene) y dos
+ * evaluaciones de la misma entidad: el filtro de entidad se resuelve por el
+ * join evaluación → entidad y cada fila cuenta los empleados de SU evaluación.
+ */
+function conexionResultadosPorEntidad(): ConexionEnMemoria
+{
+    $encabezado = [...ENCABEZADOS_RESULTADOS, 'Evaluacion_id'];
+    return new ConexionEnMemoria([
+        'Empleados' => [
+            'encabezado' => ['id', 'Estado', 'Entidad', 'Area_1'],
+            'filas' => [
+                ['EV-A-1', '1', 'AvVillas', 'Vicepresidencia Comercial'],
+                ['EV-A-2', '1', 'AvVillas', 'Vicepresidencia Comercial'],
+                ['EV-B-1', '1', 'AvVillas', 'Gerencia de Tecnologia'],
+                ['EV-B-2', '1', 'AvVillas', 'Gerencia de Tecnologia'],
+                ['EV-B-3', '1', 'AvVillas', 'Gerencia de Tecnologia'],
+                // Otra entidad: el filtro por join la descarta.
+                ['EV-C-1', '1', 'Otra', 'Vicepresidencia Comercial'],
+            ],
+        ],
+        'resultados' => [
+            'encabezado' => $encabezado,
+            'filas' => [
+                ['x', 'Vicepresidencia Comercial', '1', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Area 1', '', 'EV-A'],
+                ['x', 'Gerencia de Tecnologia', '2', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Area 1', '', 'EV-B'],
+                ['x', 'Vicepresidencia Comercial', '1', '1', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Area 1', '', 'EV-C'],
+            ],
+        ],
+    ]);
+}
+
+Prueba::grupo('el filtro de entidad se resuelve por el join evaluación → entidad');
+
+$svcJoin = new ResultadosService(conexionResultadosPorEntidad());
+$porEntidad = $svcJoin->consultar('EV-A', null, null, 'AvVillas');
+
+Prueba::igual(2, count($porEntidad['filas']), 'solo las filas de la entidad filtrada (la de otra entidad se va)');
+
+$gruposJoin = [];
+foreach ($porEntidad['filas'] as $fila) {
+    $gruposJoin[$fila['grupo']] = $fila;
+}
+Prueba::igual('EV-A', $gruposJoin['Vicepresidencia Comercial']['evaluacion'] ?? null, 'cada fila viaja con su evaluación');
+Prueba::igual('AvVillas', $gruposJoin['Vicepresidencia Comercial']['entidad'] ?? null, 'y con su entidad (el join)');
+Prueba::igual(2, $gruposJoin['Vicepresidencia Comercial']['maestra'] ?? null, 'la primera fila cuenta los activos de SU evaluación');
+Prueba::igual(3, $gruposJoin['Gerencia de Tecnologia']['maestra'] ?? null, 'la segunda fila, los de la suya (no los de la pedida)');
+Prueba::igual(
+    100.0,
+    $gruposJoin['Gerencia de Tecnologia']['cobertura'] ?? null,
+    'y la cobertura sale de esa misma maestra (3 aplicadas / 3 activos de su evaluación)'
+);
+
+Prueba::grupo('la dimensión "Municipio" cruza el código de la hoja con el nombre de la tabulación');
+
+$svcCiudad = new ResultadosService(conexionResultadosPorCiudad());
+$ciudad = $svcCiudad->consultar('EV-A');
+$filaCiudad = null;
+foreach ($ciudad['filas'] as $fila) {
+    if (($fila['grupo'] ?? '') === 'MEDELLÍN - ANTIOQUIA') {
+        $filaCiudad = $fila;
+    }
+}
+Prueba::afirmar($filaCiudad !== null, 'la fila del municipio está');
+Prueba::igual(2, $filaCiudad['maestra'] ?? null, 'la cuenta a los empleados con ese código de ciudad (la hoja trae el código)');
+Prueba::igual(1, $filaCiudad['inactivos'] ?? null, 'y los inactivos del mismo grupo');
+
+Prueba::grupo('el nombre de la ciudad se reconoce aunque se escriba distinto ("BOGOTÁ D.C" vs "BOGOTÁ. D.C.")');
+
+$svcCiudadBogota = new ResultadosService(conexionResultadosPorCiudadBogota());
+$bogota = $svcCiudadBogota->consultar('EV-A');
+$filaBogota = null;
+foreach ($bogota['filas'] as $fila) {
+    if (($fila['grupo'] ?? '') === 'BOGOTÁ D.C') {
+        $filaBogota = $fila;
+    }
+}
+Prueba::afirmar($filaBogota !== null, 'la fila está');
+Prueba::igual(2, $filaBogota['maestra'] ?? null, 'y cuenta a los empleados de ese código (11001)');
+
+Prueba::grupo('la dimensión de la hoja ("Area 1") encuentra su campo en Empleados');
 $conEspacio = new ResultadosService(conexionResultadosConEspacio());
 $resEspacio = $conEspacio->consultar('EV-A');
 

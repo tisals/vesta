@@ -31,6 +31,8 @@ final class ResultadosService
         'area_3' => 'area_3',
         'area_4' => 'area_4',
         'ciudad' => 'ciudad',
+        // La tabulación escribe "Municipio"; la hoja de empleados, "Ciudad".
+        'municipio' => 'ciudad',
         'regional' => 'region',
         'region' => 'region',
         'desc_cargo' => 'desc_cargo',
@@ -52,9 +54,17 @@ final class ResultadosService
     }
 
     /**
+     * @param string[]|null $permitidos NITs de los clientes que el usuario puede
+     *        ver: acotan las entidades que se ofrecen en el filtro.
      * @return array{evaluacion:string, entidades:string[], dimensiones:string[], filas:array<int,array>, notas:string[]}
      */
-    public function consultar(string $evaluacion, ?string $dimension = null, ?string $grupo = null, ?string $entidad = null): array
+    public function consultar(
+        string $evaluacion,
+        ?string $dimension = null,
+        ?string $grupo = null,
+        ?string $entidad = null,
+        ?array $permitidos = null
+    ): array
     {
         $evaluacion = trim($evaluacion);
         $notas = [];
@@ -94,35 +104,69 @@ final class ResultadosService
             $notas[] = 'Sin datos de tabulación todavía.';
         }
 
-        $empleadosEval = $this->empleadosDeEvaluacion($evaluacion);
+        /*
+         * Los empleados, agrupados por evaluación: el join que pediste para el
+         * filtro de entidad (`evaluacion_id` → entidad) y el denominador de cada
+         * fila (los activos de SU evaluación, no los de la que se pidió).
+         */
+        $porEvaluacion = $this->empleadosPorEvaluacion();
+        $ciudades = $this->ciudadesPorNombre();
         $entidadFiltro = trim((string)$entidad);
-        $entidadesSet = [];
-        $activos = [];
-        $inactivos = [];
-        foreach ($empleadosEval as $emp) {
-            $entEmp = trim((string)($emp['entidad'] ?? ''));
-            if ($entEmp !== '') {
-                $entidadesSet[$entEmp] = true;
-            }
-            if ($entidadFiltro === '' || self::coincideEntidad($entEmp, $entidadFiltro)) {
-                if (($emp['estado'] ?? '') === '1') {
-                    $activos[] = $emp;
-                } elseif (($emp['estado'] ?? '') === '2') {
-                    $inactivos[] = $emp;
+
+        // Entidad de cada evaluación (el nombre con el que viene en la hoja).
+        $entidadDeEvaluacion = [];
+        foreach ($porEvaluacion as $ev => $empleados) {
+            foreach ($empleados as $emp) {
+                $entEmp = trim((string)($emp['entidad'] ?? ''));
+                if ($entEmp !== '') {
+                    $entidadDeEvaluacion[$ev] = $entEmp;
+                    break;
                 }
             }
         }
-        $totalActivos = count($activos);
-        $totalInactivos = count($inactivos);
+
+        /*
+         * Las entidades que puede elegir el filtro: las de las evaluaciones que
+         * el usuario puede ver (mismo criterio que el selector de evaluación).
+         */
+        $entidadesSet = [];
+        try {
+            $evaluaciones = (new EvaluacionesService($this->conexion))->listar($permitidos);
+            foreach ($evaluaciones as $ev) {
+                $entEv = trim((string)($ev['entidad'] ?? ''));
+                if ($entEv !== '') {
+                    $entidadesSet[$entEv] = true;
+                }
+            }
+        } catch (\Throwable) {
+            // Sin la hoja de evaluaciones no se listan las entidades; el filtro
+            // por join (evaluacion_id -> entidad) sigue funcionando.
+        }
+
         $colEntidad = self::buscarColumna($normalizados, static fn(string $n): bool => $n === 'entidad' || $n === 'empresa');
 
         $dimensiones = [];
         $filas = [];
         $incoherente = null;
+        $sinEntidad = 0;
         foreach ($tabla['filas'] as $fila) {
-            if ($colEvaluacion !== null) {
-                $evFila = trim((string)($fila[$colEvaluacion] ?? ''));
+            $evFila = $colEvaluacion === null ? '' : trim((string)($fila[$colEvaluacion] ?? ''));
+            $evaluacionFila = $evFila !== '' ? $evFila : $evaluacion;
+            /*
+             * Con filtro de entidad, el filtro manda: la fila se decide por el
+             * join (evaluacion_id → entidad). Sin filtro, manda la evaluación.
+             */
+            if ($entidadFiltro === '') {
                 if ($evFila !== '' && $evFila !== $evaluacion) {
+                    continue;
+                }
+            } else {
+                $entidadFila = $entidadDeEvaluacion[$evaluacionFila] ?? '';
+                if ($entidadFila === '') {
+                    $sinEntidad++;
+                    continue;
+                }
+                if (!self::coincideEntidad($entidadFila, $entidadFiltro)) {
                     continue;
                 }
             }
@@ -166,14 +210,32 @@ final class ResultadosService
             $partB = self::entero($colPartB === null ? '' : (string)($fila[$colPartB] ?? ''));
             $aplicadas = $partA + $partB;
 
-            $maestra = $this->maestraDelGrupo($activos, $totalActivos, $dim, $grupoFila);
+            /*
+             * El denominador de la fila: los empleados de SU evaluacion
+             * (evaluacion_id), contados por estado. Activos = maestra;
+             * Estado = 2 = inactivos.
+             */
+            $activos = [];
+            $inactivos = [];
+            foreach ($porEvaluacion[$evaluacionFila] ?? [] as $emp) {
+                $estado = (string)($emp['estado'] ?? '');
+                if ($estado === '1') {
+                    $activos[] = $emp;
+                } elseif ($estado === '2') {
+                    $inactivos[] = $emp;
+                }
+            }
+            $totalActivos = count($activos);
+            $totalInactivos = count($inactivos);
+
+            $maestra = $this->maestraDelGrupo($activos, $totalActivos, $dim, $grupoFila, $ciudades);
             /*
              * Los "retirados" del cliente (quien se salió del proceso) salen de
              * la tabulación externa, que todavía no llega. Lo que sí se puede
              * contar acá es la gente con Estado=2: INACTIVOS. Se llama así para
              * que nadie lo lea como el dato del cliente.
              */
-            $inactivosGrupo = $this->maestraDelGrupo($inactivos, $totalInactivos, $dim, $grupoFila);
+            $inactivosGrupo = $this->maestraDelGrupo($inactivos, $totalInactivos, $dim, $grupoFila, $ciudades);
 
             // La tabulación no trae evaluacion_id: si trae más aplicadas que
             // la maestra de la evaluación pedida, es la tabulación de otra
@@ -185,6 +247,8 @@ final class ResultadosService
             $filas[] = [
                 'grupo' => $grupoFila,
                 'dimension' => $dim,
+                'evaluacion' => $evaluacionFila,
+                'entidad' => $entidadDeEvaluacion[$evaluacionFila] ?? '',
                 'participantesA' => $partA,
                 'participantesB' => $partB,
                 'aplicadas' => $aplicadas,
@@ -203,7 +267,18 @@ final class ResultadosService
                 . $incoherente['maestra'] . ': corresponde a otra evaluación; por eso la cobertura no se calcula.';
         }
 
-        if ($totalInactivos > 0) {
+        if ($sinEntidad > 0) {
+            $notas[] = $sinEntidad . ' fila(s) de la tabulación quedaron fuera: no se pudo resolver la '
+                . 'entidad de su evaluación (el join evaluación → entidad).';
+        }
+
+        $inactivosDeLaEvaluacion = 0;
+        foreach ($porEvaluacion[$evaluacion] ?? [] as $emp) {
+            if ((string)($emp['estado'] ?? '') === '2') {
+                $inactivosDeLaEvaluacion++;
+            }
+        }
+        if ($inactivosDeLaEvaluacion > 0) {
             $notas[] = 'Los inactivos (Estado=2) no son los retirados del cliente: esos llegan con la '
                 . 'tabulación externa, que todavía no está.';
         }
@@ -211,9 +286,9 @@ final class ResultadosService
         $entidades = array_keys($entidadesSet);
         sort($entidades, SORT_NATURAL | SORT_FLAG_CASE);
 
-        if ($entidadFiltro !== '' && $colEntidad === null && count($entidades) > 1) {
-            $notas[] = 'La tabulación no viene separada por entidad: las aplicadas son las de toda la '
-                . 'evaluación y el denominador, el de la entidad filtrada.';
+        if ($entidadFiltro !== '' && count($entidades) > 1) {
+            $notas[] = 'El filtro de entidad se resuelve por el join evaluación → entidad: la tabulación '
+                . 'no viene partida por entidad.';
         }
 
         return [
@@ -226,33 +301,108 @@ final class ResultadosService
     }
 
     /**
-     * Empleados activos de la evaluación, con sus campos de dimensión por
-     * encabezado normalizado. Mismo criterio que el resto de los servicios:
-     * Estado = '1' y evaluacion_id desde el id (`<evaluacion>-<nro>`).
+     * Empleados de TODAS las evaluaciones, agrupados por `evaluacion_id`.
      *
-     * @return array<int, array<string,string>>
+     * Es el join del filtro de entidad (evaluación → entidad) y el
+     * denominador de cada fila de la tabulación: cada fila cuenta los
+     * empleados de SU evaluación, no los de la que se pidió.
+     *
+     * @return array<string, array<int, array<string,string>>>
      */
-    private function empleadosDeEvaluacion(string $evaluacion): array
+    private function empleadosPorEvaluacion(): array
     {
         $tabla = $this->conexion->leer('Empleados');
         $idx = self::indice($tabla['encabezado']);
-        $empleados = [];
+        $porEvaluacion = [];
 
         foreach ($tabla['filas'] as $fila) {
             $id = self::campo($fila, $idx, 'id');
             $par = CoverageService::idEmpleado($id);
             $ev = $par['evaluacion_id'] ?? self::campo($fila, $idx, 'evaluacion_id');
-            if ($ev !== $evaluacion) {
+            if ($ev === '') {
                 continue;
             }
             $empleado = [];
             foreach ($idx as $clave => $posicion) {
                 $empleado[$clave] = trim((string)($fila[$posicion] ?? ''));
             }
-            $empleados[] = $empleado;
+            $porEvaluacion[$ev][] = $empleado;
         }
 
-        return $empleados;
+        return $porEvaluacion;
+    }
+
+    /**
+     * Nombres de ciudad de la hoja de empleados → código de municipio.
+     *
+     * La tabulación escribe el nombre ("BOGOTÁ D.C", "APARTADÓ - ANTIOQUIA") y
+     * la hoja de empleados el código ("11001"): sin este mapa no se puede
+     * contar la población de un grupo por ciudad.
+     *
+     * @return array<string,string> nombre normalizado → código
+     */
+    private function ciudadesPorNombre(): array
+    {
+        try {
+            $tabla = $this->conexion->leer('Ciudades');
+        } catch (\Throwable) {
+            return [];
+        }
+        $idx = self::indice($tabla['encabezado']);
+        $mapa = [];
+        foreach ($tabla['filas'] as $fila) {
+            $codigo = self::campo($fila, $idx, 'cod_municipio');
+            $municipio = self::campo($fila, $idx, 'municipio');
+            if ($codigo === '' || $municipio === '') {
+                continue;
+            }
+            $clave = CoverageService::normalizarTexto($municipio);
+            if ($clave !== '' && !isset($mapa[$clave])) {
+                $mapa[$clave] = $codigo;
+            }
+            // Sin puntuación: la hoja de ciudades escribe "BOGOTÁ. D.C." y la
+            // tabulación "BOGOTÁ D.C".
+            $compacto = self::compacto($municipio);
+            if ($compacto !== '' && !isset($mapa[$compacto])) {
+                $mapa[$compacto] = $codigo;
+            }
+        }
+        return $mapa;
+    }
+
+    /** Sin acentos (normalizado), sin espacios y sin puntuación. */
+    private static function compacto(string $texto): string
+    {
+        return (string)preg_replace('/[^a-z0-9]/', '', CoverageService::normalizarTexto($texto));
+    }
+
+    /**
+     * Código de municipio de una etiqueta de ciudad ("APARTADÓ - ANTIOQUIA").
+     *
+     * @param array<string,string> $mapa nombre normalizado → código
+     */
+    private function codigoDeCiudad(string $etiqueta, array $mapa): ?string
+    {
+        $candidatas = [trim($etiqueta)];
+        if (str_contains($etiqueta, ' - ')) {
+            $candidatas[] = trim(explode(' - ', $etiqueta, 2)[0]);
+        }
+        foreach ($candidatas as $candidata) {
+            if ($candidata === '') {
+                continue;
+            }
+            $codigo = CoverageService::normalizarCiudad($candidata);
+            if ($codigo !== null) {
+                return $codigo;
+            }
+            $clave = CoverageService::normalizarTexto($candidata);
+            foreach ([$clave, rtrim($clave, '.'), $clave . '.', self::compacto($candidata)] as $variante) {
+                if ($variante !== '' && isset($mapa[$variante])) {
+                    return CoverageService::normalizarCiudad($mapa[$variante]);
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -278,9 +428,15 @@ final class ResultadosService
      * existe en `Empleados` ⇒ null, nunca un número estimado.
      *
      * @param array<int, array<string,string>> $activos
+     * @param array<string,string> $ciudades nombre de ciudad → código
      */
-    private function maestraDelGrupo(array $activos, int $totalActivos, string $dimension, string $grupo): ?int
-    {
+    private function maestraDelGrupo(
+        array $activos,
+        int $totalActivos,
+        string $dimension,
+        string $grupo,
+        array $ciudades = []
+    ): ?int {
         if (CoverageService::normalizarTexto($grupo) === 'general') {
             return $totalActivos;
         }
@@ -294,7 +450,11 @@ final class ResultadosService
         foreach ($activos as $empleado) {
             $valor = $empleado[$campo] ?? ($empleado[str_replace('_', ' ', $campo)] ?? '');
             if ($campo === 'ciudad') {
-                $codigoGrupo = CoverageService::normalizarCiudad($grupo);
+                /*
+                 * La tabulación escribe el nombre de la ciudad y la hoja de
+                 * empleados el codigo: se comparan los dos como codigo.
+                 */
+                $codigoGrupo = $this->codigoDeCiudad($grupo, $ciudades);
                 $codigoEmpleado = CoverageService::normalizarCiudad($valor);
                 $coincide = ($codigoGrupo !== null && $codigoEmpleado !== null)
                     ? $codigoGrupo === $codigoEmpleado
