@@ -102,6 +102,41 @@ final class SsoBroker
     }
 
     /**
+     * Cambia correo y contrasena por el JWT de sesion del broker.
+     *
+     * Es el mismo POST /auth/login que usa el hub: devuelve el access_token que
+     * trae el `crm_token` en sus claims (y que aceptan /me/identity y
+     * /me/apps/{slug}/permisos). Sirve para el login temporal de Vesta mientras
+     * el hub no esta expuesto en produccion.
+     *
+     * @return array{ok:bool, token:?string, error:?string}
+     */
+    public function login(string $email, string $password): array
+    {
+        $email = trim($email);
+        if ($email === '' || $password === '') {
+            return ['ok' => false, 'token' => null, 'error' => 'Completa el correo y la contrasena.'];
+        }
+        $cuerpo = json_encode(['email' => $email, 'password' => $password], JSON_UNESCAPED_UNICODE) ?: '{}';
+        $respuesta = $this->enviar(
+            'POST',
+            '/auth/login',
+            ['Content-Type' => 'application/json', 'Accept' => 'application/json'],
+            $cuerpo
+        );
+        if ($respuesta === null) {
+            return ['ok' => false, 'token' => null, 'error' => 'El servicio de inicio de sesion no respondio.'];
+        }
+        $datos = json_decode((string)$respuesta['cuerpo'], true);
+        $data = is_array($datos) ? ($datos['data'] ?? null) : null;
+        $token = is_array($data) ? ($data['access_token'] ?? null) : null;
+        if ($respuesta['estado'] !== 200 || !is_string($token) || $token === '') {
+            return ['ok' => false, 'token' => null, 'error' => 'Correo o contrasena incorrectos.'];
+        }
+        return ['ok' => true, 'token' => $token, 'error' => null];
+    }
+
+    /**
      * Identidad del portador del token.
      *
      * @return array{ok:bool, usuario:array<string,mixed>, tenants:array<int,string>,

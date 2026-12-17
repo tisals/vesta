@@ -212,6 +212,12 @@ def main():
         # que el CRM_BASE_URL sobra y confunde: se borra del .env.
         run(client, "sed -i '/^CRM_BASE_URL=/d' %s/.env" % app_home)
 
+        # Login temporal (puente mientras el shell del hub no esta expuesto en
+        # produccion): la app pide correo y contrasena a Mercury (/auth/login)
+        # y abre su propia sesion. Se apaga con SSO_LOGIN_TEMPORAL=0.
+        set_env_value(client, "%s/.env" % app_home, "SSO_LOGIN_TEMPORAL",
+                      os.environ.get("VESTA_SSO_LOGIN_TEMPORAL", "1"))
+
         # La capa de datos: las hojas de Google. Los IDs son los mismos que en
         # dev (la misma planilla); el service account evita el consentimiento
         # humano y los tokens que expiran.
