@@ -235,7 +235,7 @@ $resolverAlcance = static function (string $token) use ($capa): array {
  * El `return_to` lo manda el hub; solo puede ser un camino interno (nunca una
  * URL absoluta: sería un redirect abierto).
  */
-$router->get('/sso/callback', function () use ($json, $capa): void {
+$router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): void {
     $code = trim((string)($_GET['code'] ?? ''));
     $retorno = App\SsoAuth::retornoSeguro((string)($_GET['return_to'] ?? '/pwa/'));
 
