@@ -147,6 +147,9 @@ fs.mkdirSync(path.join(HOME, 'storage', 'cache'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'storage', 'logs', '.gitkeep'), '');
 fs.writeFileSync(path.join(HOME, 'storage', 'cache', '.gitkeep'), '');
 copyFile(path.join(DEPLOY_DIR, 'DEPLOY.md'), path.join(INPUT, 'DEPLOY.md'));
+// El runbook viaja DENTRO de la carpeta entregada: es lo que se lee en el
+// hosting mientras se sube.
+copyFile(path.join(DEPLOY_DIR, 'DEPLOY.md'), path.join(HOME, 'DEPLOY.md'));
 console.log('  [3/4] .env de ejemplo + secrets/ + storage/ + runbook');
 
 if (NO_ZIP) {
