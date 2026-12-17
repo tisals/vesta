@@ -919,7 +919,7 @@ function iniciar() {
   function crearSvgGauge({ segmentos, valor, maximo, textoCentro, subtitulo, meta = null }) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 220 148');
+    svg.setAttribute('viewBox', '0 0 220 152');
     svg.setAttribute('class', 'gauge-svg');
 
     const cx = 110;
@@ -995,7 +995,7 @@ function iniciar() {
 
     const txt = document.createElementNS(ns, 'text');
     txt.setAttribute('x', String(cx));
-    txt.setAttribute('y', subtitulo ? '138' : '132');
+    txt.setAttribute('y', '144');
     txt.setAttribute('text-anchor', 'middle');
     txt.setAttribute('class', 'gauge-svg-val');
     txt.textContent = textoCentro;
