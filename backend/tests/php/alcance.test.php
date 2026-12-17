@@ -20,6 +20,7 @@ require_once __DIR__ . '/harness.php';
 
 use App\Alcance;
 use App\AlcanceCliente;
+use App\SsoAuth;
 
 const ENC_EMPRESAS = [
     'identificacion', 'tipo_identificacion', 'Company_name', 'company_Type', 'address',
@@ -56,6 +57,12 @@ function conexionAlcance(array $empresas = null, array $evaluaciones = null): Co
             ],
         ],
     ]);
+}
+
+// La sesion se abre ANTES de que el harness imprima: SsoAuth::guardarIdentidad
+// la necesita y, si arranca despues, PHP avisa "headers already sent".
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
 }
 
 Prueba::grupo('el NIT se normaliza');
@@ -151,5 +158,13 @@ $gatewayVacio = new AlcanceCliente('https://mercury.test', 'vesta', static fn():
 $sinAcceso = $gatewayVacio->permisosDeApp('token-sanctum');
 Prueba::afirmar(!$sinAcceso['ok'], 'sin acceso a la app, no hay permisos');
 Prueba::igual([], $sinAcceso['nits'], 'y la allowlist queda vacÃ­a (fail closed)');
+
+Prueba::grupo('la sesion guarda los permitidos como nits (allowlist del usuario)');
+putenv('SSO_REQUIRED=1');
+$resuelto = Alcance::resolver(conexionAlcance(), ['860035827', '830057687']);
+Prueba::igual(['860035827', '830057687'], $resuelto['permitidos'], 'el resolver deja la allowlist en permitidos');
+SsoAuth::guardarIdentidad(['id' => 1], ['2438'], [], $resuelto);
+Prueba::igual(['860035827', '830057687'], SsoAuth::permitidos(), 'la sesion la expone como nits (lo que lee la PWA)');
+Prueba::igual(['860035827', '830057687'], SsoAuth::alcance()['nits'], 'y el alcance de la sesion no queda vacio');
 
 Prueba::cerrar();
