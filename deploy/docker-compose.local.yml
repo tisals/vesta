@@ -1,0 +1,44 @@
+# Corre la microapp Vesta en LOCAL, para probar el SSO de punta a punta sin
+# depender del VPS ni del DNS publico.
+#
+#   cd deploy && docker compose -f docker-compose.local.yml up -d
+#
+# La app queda en http://localhost:8010 y habla directo con el broker y el CRM
+# por la red de docker (sin DNS publico):
+#   MERCURIO_BASE_URL=http://mercurio-fastapi-dev:8000
+#   CRM_BASE_URL=http://minerva-backend
+#
+# El hub dev la abre con JANUS_DEV_LAUNCH_URLS (ver apps/frontend/compose en
+# Janus): {"vesta":"http://localhost:8010/sso/callback"}.
+#
+# El document root es /var/www/html/public y el runtime (src, vendor, .env) es
+# su HERMANO: por eso la app completa se monta en /var/www/html.
+
+services:
+  vesta:
+    image: php:8.4-apache
+    container_name: vesta-local
+    ports:
+      - "8010:80"
+    volumes:
+      - ./dist/vesta:/var/www/html
+    environment:
+      APACHE_DOCUMENT_ROOT: /var/www/html/public
+    # mod_rewrite + AllowOverride + DocumentRoot: sin esto el .htaccess del
+    # bundle no enruta (todo da 404) y el docroot apunta al runtime, no al
+    # bundle. La imagen php:8.4-apache NO expande APACHE_DOCUMENT_ROOT en el
+    # vhost, asi que el DocumentRoot se cambia a mano.
+    command: >
+      bash -c "a2enmod rewrite &&
+               sed -i 's#DocumentRoot /var/www/html$#DocumentRoot /var/www/html/public#' /etc/apache2/sites-enabled/000-default.conf &&
+               sed -i 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf &&
+               apache2ctl -D FOREGROUND"
+    networks:
+      - mercurio_sailus-dev
+      - sailus-shared
+
+networks:
+  mercurio_sailus-dev:
+    external: true
+  sailus-shared:
+    external: true

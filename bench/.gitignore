@@ -1,0 +1,31 @@
+# --- Credenciales. Nunca versionar -------------------------------------------
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+service-account*.json
+auth.json
+
+# --- Derivados: se regeneran, no se versionan -------------------------------
+# out/      extracciones y payloads  (~40 MB con 71 fotos)
+# prepped/  fotos reescaladas          (~45 MB)
+# hires/    fotos a maxima resolucion  (~60 MB)
+out/
+out-*/
+prepped/
+hires/
+*.src.txt
+
+# --- Datos personales ---------------------------------------------------------
+# golden/ contiene la transcripcion humana: nombres, cedulas y correos de
+# empleados. Es informacion personal y NO debe subirse al repositorio.
+golden/
+
+# Las 71 fotos originales viven un nivel arriba y las cubre ../.gitignore.
+# Un patron "../*.jpeg" aqui NO funciona: .gitignore solo aplica a su propio
+# directorio y hacia abajo.
+
+# Derivados de dedupe que se regeneran
+dedupe-report.csv
+to-process.txt

@@ -1,0 +1,35 @@
+/* CSS de la app. Solo tokens de la plantilla: nada de colores inventados. */
+.hint { color: var(--text-muted); font-size: 0.85rem; margin: 0 0 var(--gap-sm); }
+.badge {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.01em; border: 1px solid transparent;
+}
+.badge--asignado {
+  color: var(--status-success); background: var(--status-success-bg);
+  border-color: var(--status-success);
+}
+.badge--decidir {
+  color: var(--status-warning); background: var(--status-warning-bg);
+  border-color: var(--status-warning);
+}
+.badge--sinar {
+  color: var(--status-danger); background: var(--status-danger-bg);
+  border-color: var(--status-danger);
+}
+.mono { font-family: var(--font-mono); font-size: var(--font-size-mono); }
+td.num input {
+  width: 5.5rem; text-align: right; padding: 4px 8px;
+  border: 1px solid var(--surface-border); border-radius: var(--radius-sm);
+  background: var(--surface-card); color: var(--text-primary);
+  font: inherit; font-variant-numeric: tabular-nums;
+}
+td.num input:focus { outline: 2px solid var(--color-enfasis); outline-offset: 1px; }
+td.num input.dudoso { border-color: var(--status-warning); background: var(--status-warning-bg); }
+td.num input.editado { border-color: var(--status-success); background: var(--status-success-bg); }
+.aviso {
+  border: 1px solid var(--status-warning); background: var(--status-warning-bg);
+  color: var(--text-primary); border-radius: var(--radius-sm);
+  padding: 10px 12px; margin-bottom: var(--gap-md); font-size: 0.88rem;
+}
+.aviso[hidden] { display: none; }

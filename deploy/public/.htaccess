@@ -1,0 +1,51 @@
+# Microapp Vesta — front controller.
+#
+# El document root de vesta.tecnoinnsoft.com contiene SOLO esta microapp:
+# index.php (el router) + el bundle estatico de la PWA (/pwa).
+# El runtime (src/, vendor/, .env) vive UN NIVEL POR ENCIMA del document root.
+#
+# No hay WordPress en este document root: la microapp es autonoma.
+
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Los archivos y directorios que existen se sirven tal cual (css, js, pwa/,
+    # manifest.json, iconos...). El service worker y el manifest se piden por
+    # URL absoluta, asi que tienen que salir reales.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Todo lo demas (incluido /sso/callback) entra por el front controller.
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# La PWA es un modulo ES: el navegador exige el MIME de JavaScript para los
+# <script type="module"> (chequeo estricto de MIME). LiteSpeed no conoce la
+# extension .mjs y la sirve como application/octet-stream: el navegador RECHAZA
+# el modulo, la PWA no arranca y el selector de evaluaciones queda vacio.
+<IfModule mod_mime.c>
+    AddType text/javascript .mjs
+</IfModule>
+
+# El service worker nunca se cachea: el navegador lo refresca solo y una copia
+# vieja rompe el bundle de la PWA.
+<IfModule mod_headers.c>
+    <Files "sw.js">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </Files>
+    # El .env vive un nivel arriba del document root; esta regla es la red.
+    <FilesMatch "^\.env">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+# La API es dinamica (sesion, alcance por cliente): LiteSpeed no debe cachear
+# sus respuestas. El plugin de cache de WordPress vive un nivel mas arriba y
+# podria cachear /api/* si la peticion pasa por ahi.
+<IfModule LiteSpeed>
+    CacheLookup off
+</IfModule>

@@ -1,0 +1,66 @@
+# Guard del runtime de la microapp.
+#
+# Este archivo va en la HOME de la app (el directorio HERMANO del document
+# root): vesta/.htaccess.
+#
+# Para que sirve: cuando la home de la app queda dentro de un directorio
+# servido por web (por ejemplo public_html/ del dominio principal), sin estas
+# reglas quedan descargables como texto:
+#   - /.env                     (el SSO_JWT_SECRET del broker)
+#   - /secrets/*.json           (credenciales de Google)
+#   - /storage/cache/*.json     (snapshots de datos)
+#   - /storage/logs/*.log       (logs con rutas y datos)
+#
+# No toca el document root: las reglas nombran paths concretos del runtime y
+# el manifest de la PWA (public/pwa/manifest.json) sigue sirviendo normal.
+#
+# Si la home de la app esta FUERA de cualquier directorio servido (lo
+# recomendado), este archivo es solo una red extra.
+
+# Si el document root del vhost es la HOME de la app, "/" no tiene indice:
+# el front controller real esta en public/index.php.
+DirectoryIndex public/index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Directorios del runtime, en cualquier posicion del path.
+    RewriteRule (^|/)(src|vendor|secrets|storage)(/|$) - [F,L]
+
+    # Fallback de front controller: si el document root del vhost es la HOME
+    # de la app (y no `public/`, que es lo que el codigo espera), todo lo que
+    # no sea un archivo real va a public/index.php. Con el docroot en
+    # `public/` esta regla no cambia nada (mismo destino).
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ public/index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_authz_core.c>
+    # El .env: el secreto del broker vive ahi.
+    <FilesMatch "^\.env">
+        Require all denied
+    </FilesMatch>
+
+    # Credenciales de Google.
+    <FilesMatch "^(oauth-client|service-account)\.json$">
+        Require all denied
+    </FilesMatch>
+
+    # Logs de PHP y de la app.
+    <FilesMatch "\.log$">
+        Require all denied
+    </FilesMatch>
+
+    # composer: no hace falta que se vea.
+    <FilesMatch "^composer\.(json|lock)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+# Las respuestas de la app son dinamicas (sesion, alcance): LiteSpeed no debe
+# cachearlas. El plugin de cache de WordPress esta un nivel mas arriba.
+<IfModule LiteSpeed>
+    CacheLookup off
+</IfModule>
