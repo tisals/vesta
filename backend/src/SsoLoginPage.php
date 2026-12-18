@@ -61,6 +61,11 @@ final class SsoLoginPage
     background: #fdecea; border: 1px solid #f3b8b2; color: #8a2018;
   }
   .nota { margin: 18px 0 0; font-size: .8rem; color: #7a8885; text-align: center; }
+  .recordar {
+    display: flex; align-items: center; gap: 8px; margin: -4px 0 18px;
+    font-size: .85rem; color: #46584f; cursor: pointer;
+  }
+  .recordar input { width: 16px; height: 16px; accent-color: #004843; }
 </style>
 </head>
 <body>
@@ -78,6 +83,10 @@ final class SsoLoginPage
       <label for="password">Contraseña</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
     </div>
+    <label class="recordar">
+      <input type="checkbox" name="recordar" value="1">
+      <span>Recordar este dispositivo</span>
+    </label>
     <button type="submit">Entrar</button>
   </form>
   <p class="nota">Acceso temporal mientras se habilita el portal.</p>

@@ -181,6 +181,8 @@ Prueba::igual('/', SsoAuth::retornoSeguro('//evil.example.com'), 'un protocolo-r
 Prueba::igual('/', SsoAuth::retornoSeguro('https://evil.example.com'), 'una URL absoluta se corta');
 Prueba::igual('/', SsoAuth::retornoSeguro(''), 'vacío vuelve a la raíz');
 Prueba::igual('/', SsoAuth::retornoSeguro('pwa'), 'un camino sin barra se corta');
+Prueba::igual('/', SsoAuth::retornoSeguro('/vesta'), 'un camino que la app no sirve (el del hub) vuelve a la raiz');
+Prueba::igual('/control-asistencias', SsoAuth::retornoSeguro('/control-asistencias'), 'un camino que la app si sirve pasa');
 
 Prueba::grupo('el login temporal pide el JWT al broker (/auth/login)');
 

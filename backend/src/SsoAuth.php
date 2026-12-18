@@ -100,22 +100,42 @@ final class SsoAuth
         return $secreto === '' ? null : $secreto;
     }
 
+    /** Días que vive la sesión si el usuario pide que se la recuerde. */
+    private const VIDA_MEMORIA = 30 * 24 * 3600;
+
     /**
      * Sesión con cookie endurecida. En local (http) la cookie no lleva
      * `secure` porque el navegador la descartaría; en producción sí.
+     *
+     * Con "Recordar este dispositivo" la cookie sobrevive al cierre del
+     * navegador y la sesión vive lo mismo (si no, el gc la borra a los 24
+     * minutos y el usuario se cae igual).
      */
     public static function asegurarSesion(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
-        session_set_cookie_params([
+        $recordar = self::recordarPedido();
+        $params = [
             'httponly' => true,
             'samesite' => 'Lax',
             'secure' => self::esHttps(),
             'path' => '/',
-        ]);
+        ];
+        if ($recordar) {
+            $params['lifetime'] = self::VIDA_MEMORIA;
+            ini_set('session.gc_maxlifetime', (string) self::VIDA_MEMORIA);
+        }
+        session_set_cookie_params($params);
         session_start();
+    }
+
+    /** ¿El pedido pidió que la sesión se recuerde? */
+    private static function recordarPedido(): bool
+    {
+        $valor = $_POST['recordar'] ?? '';
+        return is_string($valor) && $valor !== '' && $valor !== '0';
     }
 
     private static function esHttps(): bool
@@ -288,6 +308,11 @@ final class SsoAuth
 
     /**
      * Un `return_to` que solo puede ser un camino del propio sitio.
+     *
+     * Y además un camino que la app SIRVE: el hub lanza la app con
+     * `return_to` = su propia ruta (`/vesta`), que en la app no existe (la app
+     * sirve `/pwa/`). Sin este filtro, el login terminaba en un 404 en vez de
+     * dejar al usuario en la PWA.
      */
     public static function retornoSeguro(string $retorno): string
     {
@@ -301,6 +326,19 @@ final class SsoAuth
         if (preg_match('#^[a-zA-Z][a-zA-Z0-9+.-]*://#', $retorno) === 1) {
             return '/';
         }
+        if (!self::esRutaServida($retorno)) {
+            return '/';
+        }
         return $retorno;
+    }
+
+    /**
+     * ¿La app sirve esta ruta? Lo que sirve es lo que tiene sentido como
+     * destino de una persona: la PWA y el shell viejo.
+     */
+    private static function esRutaServida(string $ruta): bool
+    {
+        $ruta = rtrim($ruta, '/');
+        return $ruta === '' || $ruta === '/pwa' || $ruta === '/control-asistencias';
     }
 }
