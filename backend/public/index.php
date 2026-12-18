@@ -432,7 +432,7 @@ $router->get('/sso/logout', function (): void {
 });
 
 /** --- Fase Asistencia: Programaciones y Marcación en campo --- */
-$router->get('/api/programaciones', function () use ($capa, $json): void {
+$router->get('/api/programaciones', $protegido(function () use ($capa, $json): void {
     try {
         $identidad = App\SsoAuth::estaHabilitado() ? App\SsoAuth::identidad() : null;
         $email = $identidad['email'] ?? ($_GET['psicologo'] ?? null);
@@ -443,9 +443,9 @@ $router->get('/api/programaciones', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
-});
+}));
 
-$router->get('/api/sesion', function () use ($capa, $json): void {
+$router->get('/api/sesion', $protegido(function () use ($capa, $json): void {
     $id = trim((string)($_GET['id'] ?? ''));
     if ($id === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro id.'], 400);
@@ -457,9 +457,9 @@ $router->get('/api/sesion', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
-});
+}));
 
-$router->post('/api/sesion/abrir', function () use ($capa, $json): void {
+$router->post('/api/sesion/abrir', $protegido(function () use ($capa, $json): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $id = trim((string)($body['programacionId'] ?? ''));
     if ($id === '') {
@@ -473,9 +473,9 @@ $router->post('/api/sesion/abrir', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 400);
     }
-});
+}));
 
-$router->post('/api/sesion/cerrar', function () use ($capa, $json): void {
+$router->post('/api/sesion/cerrar', $protegido(function () use ($capa, $json): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $id = trim((string)($body['programacionId'] ?? ''));
     if ($id === '') {
@@ -488,9 +488,9 @@ $router->post('/api/sesion/cerrar', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 400);
     }
-});
+}));
 
-$router->post('/api/sesion/reabrir', function () use ($capa, $json): void {
+$router->post('/api/sesion/reabrir', $protegido(function () use ($capa, $json): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $id = trim((string)($body['programacionId'] ?? ''));
     if ($id === '') {
@@ -505,9 +505,9 @@ $router->post('/api/sesion/reabrir', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 400);
     }
-});
+}));
 
-$router->get('/api/empleados/buscar', function () use ($capa, $json): void {
+$router->get('/api/empleados/buscar', $protegido(function () use ($capa, $json): void {
     $ev = trim((string)($_GET['evaluacion'] ?? ''));
     $prog = trim((string)($_GET['programacion'] ?? ''));
     $q = trim((string)($_GET['q'] ?? ''));
@@ -521,9 +521,9 @@ $router->get('/api/empleados/buscar', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
-});
+}));
 
-$router->post('/api/empleados/crear', function () use ($capa, $json): void {
+$router->post('/api/empleados/crear', $protegido(function () use ($capa, $json): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $ev = trim((string)($body['evaluacionId'] ?? ''));
     $prog = trim((string)($body['programacionId'] ?? ''));
@@ -537,9 +537,9 @@ $router->post('/api/empleados/crear', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 400);
     }
-});
+}));
 
-$router->post('/api/asistencias/asignar', function () use ($capa, $json): void {
+$router->post('/api/asistencias/asignar', $protegido(function () use ($capa, $json): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $prog = trim((string)($body['programacionId'] ?? ''));
     $emp = trim((string)($body['empleadoId'] ?? ''));
@@ -553,9 +553,9 @@ $router->post('/api/asistencias/asignar', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 400);
     }
-});
+}));
 
-$router->post('/api/asistencias/marcar', function () use ($capa, $json): void {
+$router->post('/api/asistencias/marcar', $protegido(function () use ($capa, $json): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $prog = trim((string)($body['programacionId'] ?? ''));
     $emp = trim((string)($body['empleadoId'] ?? ''));
@@ -570,7 +570,7 @@ $router->post('/api/asistencias/marcar', function () use ($capa, $json): void {
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 400);
     }
-});
+}));
 
 /** Exportación CSV de empleados activos sin asistencia registrada. */
 $router->get('/api/faltantes', $protegido(function () use ($capa, $json, $enAlcance): void {

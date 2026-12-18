@@ -82,4 +82,34 @@ Prueba::igual(
     'ninguna ruta usa una variable de la app sin declararla en su use (...)'
 );
 
+// --------------------------------------------------------------------------
+/*
+ * Las rutas de la fase Asistencia (participantes y marcación) tienen que pasar
+ * por la sesión igual que las de lectura. En producción quedaron registradas
+ * fuera de $protegido(...): /api/programaciones y /api/sesion respondían 200
+ * sin sesión (nombres, cédulas y cargos de participantes) y las escrituras
+ * estaban abiertas.
+ */
+Prueba::grupo('las rutas de la fase Asistencia exigen sesión');
+
+$rutasDeAsistencia = [
+    '/api/programaciones',
+    '/api/sesion',
+    '/api/sesion/abrir',
+    '/api/sesion/cerrar',
+    '/api/sesion/reabrir',
+    '/api/empleados/buscar',
+    '/api/empleados/crear',
+    '/api/asistencias/asignar',
+    '/api/asistencias/marcar',
+];
+
+foreach ($rutasDeAsistencia as $ruta) {
+    $patron = '#\$router->(?:get|post)\(\s*\'' . preg_quote($ruta, '#') . '\'\s*,\s*\$protegido\(#';
+    Prueba::afirmar(
+        (bool)preg_match($patron, $codigo),
+        $ruta . ' está envuelta en $protegido(...)'
+    );
+}
+
 Prueba::cerrar();
