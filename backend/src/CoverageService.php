@@ -159,10 +159,9 @@ final class CoverageService
                 continue;
             }
             $padron++;
-            if ($empleado['estado'] !== '1') {
-                continue;
+            if ($empleado['estado'] === '1') {
+                $activosDelPadron++;
             }
-            $activosDelPadron++;
             if ($empleado['entidad'] !== '') {
                 $entidadesSet[$empleado['entidad']] = true;
             }

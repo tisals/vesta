@@ -14,12 +14,50 @@ namespace App;
 
 final class SsoLoginPage
 {
-    public static function render(string $error = '', string $returnTo = '/pwa/'): string
+    /**
+     * @param bool $challenge el broker pidio el codigo del segundo factor:
+     *                       la pantalla pide el codigo en vez de las credenciales
+     *                       (las quedan guardadas en la sesion del servidor).
+     * @param string $email   a quien se le mando el codigo (para mostrarlo).
+     */
+    public static function render(string $error = '', string $returnTo = '/pwa/', bool $challenge = false, string $email = ''): string
     {
         $errorHtml = $error === ''
             ? ''
             : '<p class="error" role="alert">' . self::escapar($error) . '</p>';
         $retorno = self::escapar($returnTo);
+
+        if ($challenge) {
+            $subtitulo = 'Te enviamos un código a <strong>' . self::escapar($email)
+                . '</strong>. Ingresá el código para continuar.';
+            $formulario = '<form method="post" action="/sso/login">'
+                . '<input type="hidden" name="return_to" value="' . $retorno . '">'
+                . '<div class="campo">'
+                . '<label for="code">Código de verificación</label>'
+                . '<input id="code" name="code" type="text" inputmode="numeric"'
+                . ' autocomplete="one-time-code" maxlength="8" placeholder="6 dígitos" required autofocus>'
+                . '</div>'
+                . '<button type="submit">Verificar</button>'
+                . '</form>';
+        } else {
+            $subtitulo = 'Ingresá con tu cuenta para ver la cobertura y los resultados.';
+            $formulario = '<form method="post" action="/sso/login">'
+                . '<input type="hidden" name="return_to" value="' . $retorno . '">'
+                . '<div class="campo">'
+                . '<label for="email">Correo</label>'
+                . '<input id="email" name="email" type="email" autocomplete="username" required autofocus>'
+                . '</div>'
+                . '<div class="campo">'
+                . '<label for="password">Contraseña</label>'
+                . '<input id="password" name="password" type="password" autocomplete="current-password" required>'
+                . '</div>'
+                . '<label class="recordar">'
+                . '<input type="checkbox" name="recordar" value="1">'
+                . '<span>Recordar este dispositivo</span>'
+                . '</label>'
+                . '<button type="submit">Entrar</button>'
+                . '</form>';
+        }
 
         return <<<HTML
 <!doctype html>
@@ -71,24 +109,9 @@ final class SsoLoginPage
 <body>
 <main class="carta">
   <h1>Vesta</h1>
-  <p class="sub">Ingresá con tu cuenta para ver la cobertura y los resultados.</p>
+  <p class="sub">{$subtitulo}</p>
   {$errorHtml}
-  <form method="post" action="/sso/login">
-    <input type="hidden" name="return_to" value="{$retorno}">
-    <div class="campo">
-      <label for="email">Correo</label>
-      <input id="email" name="email" type="email" autocomplete="username" required autofocus>
-    </div>
-    <div class="campo">
-      <label for="password">Contraseña</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-    </div>
-    <label class="recordar">
-      <input type="checkbox" name="recordar" value="1">
-      <span>Recordar este dispositivo</span>
-    </label>
-    <button type="submit">Entrar</button>
-  </form>
+  {$formulario}
   <p class="nota">Acceso temporal mientras se habilita el portal.</p>
 </main>
 </body>

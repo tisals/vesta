@@ -23,6 +23,12 @@ credentials*.json
 # El .gitignore de bench/ cubre .env, secrets/, out-*/, prepped/, hires/ y
 # golden/. Este solo cubre las fotos crudas y las credenciales de esta carpeta.
 
+# --- Archivos temporales de trabajo (contienen datos de empleados) -----------
+# cruzar_tabulacion.php deja aca el CSV de la tabulacion (nombre, cedula):
+# es scratch de una corrida, no va al repositorio.
+backend/storage/*.csv
+backend/storage/*.tmp
+
 # --- Material de referencia en PDF -------------------------------------------
 # Los paquetes del grupo ocupacional (A y B) y los formatos de la batería son
 # material de trabajo, no código: pesan 2-4 MB cada uno y los paquetes pueden

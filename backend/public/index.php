@@ -145,9 +145,11 @@ if (!App\SsoAuth::exigirSesionActiva()) {
 }
 
 // ------------------------------------------------------------------ salud ----
-$router->get('/api/salud', function () use ($factory, $capa, $json): void {
+$router->get('/api/salud', function () use ($factory, $capa, $json, $root): void {
+    $composer = @json_decode((string)@file_get_contents($root . '/composer.json'), true);
     $json([
         'ok' => true,
+        'version' => $composer['version'] ?? '1.2.0',
         'modo' => $factory->isServiceAccount() ? 'service account' : 'oauth',
         'autorizado' => $factory->hasRefreshToken(),
         'capa' => $capa()->nombre(),
@@ -308,10 +310,10 @@ $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): 
  * Mercury (`POST /auth/login`). Es un puente mientras el shell del hub no está
  * expuesto en producción; se prende con `SSO_LOGIN_TEMPORAL=1`.
  */
-$renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200): void {
+$renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200, bool $challenge = false, string $email = ''): void {
     http_response_code($estado);
     header('Content-Type: text/html; charset=utf-8');
-    echo App\SsoLoginPage::render($error, $retorno);
+    echo App\SsoLoginPage::render($error, $retorno, $challenge, $email);
 };
 
 $router->get('/sso/login', function () use ($renderLogin): void {
@@ -319,6 +321,9 @@ $router->get('/sso/login', function () use ($renderLogin): void {
         header('Location: ' . (App\SsoAuth::shellUrl() ?: '/'), true, 302);
         return;
     }
+    // Un login a medio camino (segundo factor) que el usuario abandona: las
+    // credenciales pendientes se descartan.
+    App\SsoAuth::loginPendiente();
     $retorno = App\SsoAuth::retornoSeguro((string)($_GET['return_to'] ?? '/pwa/'));
     $renderLogin('', $retorno);
 });
@@ -333,8 +338,17 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
         return;
     }
 
-    $email = trim((string)($_POST['email'] ?? ''));
-    $password = (string)($_POST['password'] ?? '');
+    $codigo = trim((string)($_POST['code'] ?? ''));
+    $pendiente = $codigo !== '' ? App\SsoAuth::loginPendiente() : null;
+    if ($pendiente !== null) {
+        // Reintento del segundo factor: las credenciales quedaron guardadas en
+        // la sesion del servidor cuando el broker pidio el codigo.
+        $email = $pendiente['email'];
+        $password = $pendiente['password'];
+    } else {
+        $email = trim((string)($_POST['email'] ?? ''));
+        $password = (string)($_POST['password'] ?? '');
+    }
     $retorno = App\SsoAuth::retornoSeguro((string)($_POST['return_to'] ?? '/pwa/'));
 
     try {
@@ -343,7 +357,20 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
             App\SsoAuth::appSlug(),
             App\SsoAuth::appSecret(),
         );
-        $login = $broker->login($email, $password);
+        $login = $broker->login($email, $password, $codigo !== '' ? $codigo : null);
+        if (!$login['ok'] && ($login['challenge'] ?? false) === true) {
+            // El broker pidio el codigo del segundo factor: se guarda lo que
+            // falta (el codigo) y se vuelve a pintar la pantalla pidiendo el.
+            App\SsoAuth::guardarLoginPendiente($email, $password);
+            $renderLogin(
+                (string)($login['error'] ?? 'Te enviamos un código a tu correo.'),
+                $retorno,
+                401,
+                true,
+                $email
+            );
+            return;
+        }
         if (!$login['ok'] || $login['token'] === null) {
             $renderLogin((string)($login['error'] ?? 'Correo o contraseña incorrectos.'), $retorno, 401);
             return;
@@ -402,6 +429,147 @@ $router->get('/sso/logout', function (): void {
         ? '/sso/login'
         : (App\SsoAuth::shellUrl() ?: '/');
     header('Location: ' . $destino, true, 302);
+});
+
+/** --- Fase Asistencia: Programaciones y Marcación en campo --- */
+$router->get('/api/programaciones', function () use ($capa, $json): void {
+    try {
+        $identidad = App\SsoAuth::estaHabilitado() ? App\SsoAuth::identidad() : null;
+        $email = $identidad['email'] ?? ($_GET['psicologo'] ?? null);
+        $esAdmin = !App\SsoAuth::estaHabilitado() || in_array(strtolower((string)($identidad['rol'] ?? '')), ['admin', 'lider'], true);
+        $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->listarProgramaciones($email, $esAdmin, $evaluacion !== '' ? $evaluacion : null));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+});
+
+$router->get('/api/sesion', function () use ($capa, $json): void {
+    $id = trim((string)($_GET['id'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro id.'], 400);
+        return;
+    }
+    try {
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->detalleSesion($id));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+});
+
+$router->post('/api/sesion/abrir', function () use ($capa, $json): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $id = trim((string)($body['programacionId'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta programacionId.'], 400);
+        return;
+    }
+    try {
+        $identidad = App\SsoAuth::estaHabilitado() ? App\SsoAuth::identidad() : null;
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->abrirSesion($id, $identidad['email'] ?? null));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+});
+
+$router->post('/api/sesion/cerrar', function () use ($capa, $json): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $id = trim((string)($body['programacionId'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta programacionId.'], 400);
+        return;
+    }
+    try {
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->cerrarSesion($id));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+});
+
+$router->post('/api/sesion/reabrir', function () use ($capa, $json): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $id = trim((string)($body['programacionId'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta programacionId.'], 400);
+        return;
+    }
+    try {
+        $identidad = App\SsoAuth::estaHabilitado() ? App\SsoAuth::identidad() : null;
+        $esAdmin = !App\SsoAuth::estaHabilitado() || in_array(strtolower((string)($identidad['rol'] ?? '')), ['admin', 'lider'], true);
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->reabrirSesion($id, $esAdmin));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+});
+
+$router->get('/api/empleados/buscar', function () use ($capa, $json): void {
+    $ev = trim((string)($_GET['evaluacion'] ?? ''));
+    $prog = trim((string)($_GET['programacion'] ?? ''));
+    $q = trim((string)($_GET['q'] ?? ''));
+    if ($ev === '' || $prog === '') {
+        $json(['ok' => false, 'error' => 'Faltan evaluacion y programacion.'], 400);
+        return;
+    }
+    try {
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true, 'empleados' => $servicio->buscarEmpleados($ev, $prog, $q)]);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+});
+
+$router->post('/api/empleados/crear', function () use ($capa, $json): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $ev = trim((string)($body['evaluacionId'] ?? ''));
+    $prog = trim((string)($body['programacionId'] ?? ''));
+    if ($ev === '' || $prog === '') {
+        $json(['ok' => false, 'error' => 'Faltan evaluacionId y programacionId.'], 400);
+        return;
+    }
+    try {
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->crearEmpleadoYAsignar($ev, $prog, $body));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+});
+
+$router->post('/api/asistencias/asignar', function () use ($capa, $json): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $prog = trim((string)($body['programacionId'] ?? ''));
+    $emp = trim((string)($body['empleadoId'] ?? ''));
+    if ($prog === '' || $emp === '') {
+        $json(['ok' => false, 'error' => 'Faltan programacionId y empleadoId.'], 400);
+        return;
+    }
+    try {
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->asignarParticipante($prog, $emp));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+});
+
+$router->post('/api/asistencias/marcar', function () use ($capa, $json): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $prog = trim((string)($body['programacionId'] ?? ''));
+    $emp = trim((string)($body['empleadoId'] ?? ''));
+    $accion = trim((string)($body['accion'] ?? 'aplico'));
+    if ($prog === '' || $emp === '') {
+        $json(['ok' => false, 'error' => 'Faltan programacionId y empleadoId.'], 400);
+        return;
+    }
+    try {
+        $servicio = new App\AsistenciaService($capa());
+        $json(['ok' => true] + $servicio->marcarParticipante($prog, $emp, $accion));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
 });
 
 /** Exportación CSV de empleados activos sin asistencia registrada. */

@@ -45,6 +45,20 @@ final class EvaluacionesService
         $tabla = $this->leer('Evaluaciones');
         $idx = $this->indice($tabla['encabezado']);
 
+        $empresas = [];
+        try {
+            $tablaEmpresas = $this->leer('Empresas');
+            $idxEmp = $this->indice($tablaEmpresas['encabezado']);
+            foreach ($tablaEmpresas['filas'] as $empFila) {
+                $nit = $this->campo($empFila, $idxEmp, 'identificacion');
+                if ($nit !== '') {
+                    $empresas[$nit] = $this->campo($empFila, $idxEmp, 'company_name')
+                        ?: $this->campo($empFila, $idxEmp, 'commercial_name');
+                }
+            }
+        } catch (\Throwable) {
+        }
+
         $evaluaciones = [];
         foreach ($tabla['filas'] as $fila) {
             $id = $this->campo($fila, $idx, 'id');
@@ -59,10 +73,12 @@ final class EvaluacionesService
                 }
             }
             $conteo = $porEvaluacion[$id] ?? ['padron' => 0, 'activos' => 0, 'entidad' => ''];
+            $idCompany = $this->campo($fila, $idx, 'id_company');
+            $entidad = ($idCompany !== '' && !empty($empresas[$idCompany])) ? $empresas[$idCompany] : $conteo['entidad'];
             $evaluaciones[] = [
                 'id' => $id,
                 'medicion' => $this->campo($fila, $idx, 'medicion'),
-                'entidad' => $conteo['entidad'],
+                'entidad' => $entidad,
                 'anno' => $this->campo($fila, $idx, 'anno'),
                 'descripcion' => $this->campo($fila, $idx, 'descripcion'),
                 'estado' => $this->campo($fila, $idx, 'estado'),

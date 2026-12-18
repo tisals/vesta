@@ -73,6 +73,32 @@ final class CacheConexion implements ConnectionLayer
         return $borrados;
     }
 
+    /** @param string[] $fila */
+    public function agregarFila(string $tab, array $fila): void
+    {
+        if (method_exists($this->interna, 'agregarFila')) {
+            $this->interna->agregarFila($tab, $fila);
+            $this->purgar();
+        }
+    }
+
+    /** @param string[] $fila */
+    public function actualizarFila(string $tab, int $indiceFilaBase0, array $fila): void
+    {
+        if (method_exists($this->interna, 'actualizarFila')) {
+            $this->interna->actualizarFila($tab, $indiceFilaBase0, $fila);
+            $this->purgar();
+        }
+    }
+
+    public function eliminarFila(string $tab, int $indiceFilaBase0): void
+    {
+        if (method_exists($this->interna, 'eliminarFila')) {
+            $this->interna->eliminarFila($tab, $indiceFilaBase0);
+            $this->purgar();
+        }
+    }
+
     private function masReciente(string $slug): ?string
     {
         $archivos = glob($this->dir . '/' . $slug . '-*.json') ?: [];

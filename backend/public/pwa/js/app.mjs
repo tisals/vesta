@@ -366,9 +366,25 @@ function iniciar() {
     return datos;
   }
 
+  const btnTema = $('#btn-tema');
+  const aplicarTema = (tema) => {
+    document.documentElement.dataset.tema = tema;
+    if (btnTema) btnTema.textContent = tema === 'oscuro' ? '☀ Claro' : '🌙 Oscuro';
+    try { localStorage.setItem('brp_tema', tema); } catch {}
+  };
+  let temaInicial = 'claro';
+  try {
+    temaInicial = localStorage.getItem('brp_tema')
+      || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro');
+  } catch {}
+  aplicarTema(temaInicial);
+  btnTema?.addEventListener('click', () => {
+    aplicarTema(document.documentElement.dataset.tema === 'oscuro' ? 'claro' : 'oscuro');
+  });
+
   // ------------------------------------------------------------- pestañas --
 
-  const tabs = Array.from(document.querySelectorAll('.tab'));
+  const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
   const paneles = Array.from(document.querySelectorAll('.panel'));
 
   function activar(nombre) {
@@ -385,11 +401,36 @@ function iniciar() {
     if (nombre === 'resultados' && !estado.resultadosVm) {
       cargarResultados();
     }
+    if (nombre === 'evaluaciones') {
+      pintarEvaluacionesCards();
+    }
+    if (nombre === 'asistencia') {
+      $('#bloque-sesion').hidden = true;
+      $('#bloque-programaciones').hidden = false;
+      poblarFiltroProgEvaluacion();
+      if (!estado.programaciones) cargarProgramaciones();
+    }
   }
 
   for (const tab of tabs) {
     tab.addEventListener('click', () => activar(tab.dataset.tab));
   }
+
+  const navEl = document.querySelector('.tabs');
+  for (const btnRaiz of document.querySelectorAll('.nav-raiz-btn')) {
+    btnRaiz.addEventListener('click', () => {
+      if (navEl) navEl.dataset.modulo = btnRaiz.dataset.modulo;
+    });
+  }
+  $('#btn-nav-volver')?.addEventListener('click', () => {
+    if (navEl) delete navEl.dataset.modulo;
+    const sesionEl = $('#bloque-sesion');
+    const progEl = $('#bloque-programaciones');
+    if (sesionEl && progEl && !sesionEl.hidden) {
+      sesionEl.hidden = true;
+      progEl.hidden = false;
+    }
+  });
 
   const hash = (window.location.hash || '').replace('#', '');
   if (tabs.some((t) => t.dataset.tab === hash)) activar(hash);
@@ -594,9 +635,6 @@ function iniciar() {
 
     marcarInsignia('#insignia-corte', corte ? `corte ${fechaCorta(corte)}` : '');
     $('#pie-fuente').textContent = payload?.fuente ? `Fuente: ${payload.fuente}` : '';
-    $('#pie-actualizado').textContent = vm.fuentes.resultados.actualizadoEn
-      ? `Datos leídos: ${fechaCorta(vm.fuentes.resultados.actualizadoEn)}`
-      : 'Datos leídos: sin fecha';
 
     pintarHistograma(vm.porDia);
     pintarCiudades(vm.porMunicipio);
@@ -1356,6 +1394,452 @@ function iniciar() {
     cargarResultados();
   });
 
+  async function enviar(endpoint, body) {
+    const url = construirUrl(apiBase(), endpoint, {});
+    const respuesta = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const datos = await respuesta.json().catch(() => null);
+    if (!respuesta.ok || !datos || datos.ok === false) {
+      throw new Error((datos && datos.error) || `HTTP ${respuesta.status}`);
+    }
+    return datos;
+  }
+
+  function mostrarAvisoAsist(texto, esError = false) {
+    const aviso = $('#aviso-asistencia');
+    if (!aviso) return;
+    aviso.textContent = texto;
+    aviso.classList.toggle('error', esError);
+    aviso.hidden = false;
+  }
+
+  function ocultarAvisoAsist() {
+    const aviso = $('#aviso-asistencia');
+    if (aviso) aviso.hidden = true;
+  }
+
+  function poblarFiltroProgEvaluacion() {
+    const sel = $('#f-prog-evaluacion');
+    if (!sel) return;
+    const actual = sel.value || estado.evaluacion || '';
+    sel.textContent = '';
+    const todas = document.createElement('option');
+    todas.value = '';
+    todas.textContent = 'Todas las evaluaciones';
+    sel.append(todas);
+    for (const ev of estado.evaluaciones || []) {
+      const op = document.createElement('option');
+      op.value = ev.id;
+      op.textContent = [ev.entidad, ev.anno, ev.descripcion].filter(Boolean).join(' · ') || ev.id;
+      sel.append(op);
+    }
+    if (actual && Array.from(sel.options).some((o) => o.value === actual)) {
+      sel.value = actual;
+    }
+  }
+
+  function pintarEvaluacionesCards() {
+    const cont = $('#lista-evaluaciones-cards');
+    if (!cont) return;
+    cont.textContent = '';
+    const lista = estado.evaluaciones || [];
+    if (lista.length === 0) {
+      cont.textContent = 'Sin evaluaciones disponibles.';
+      return;
+    }
+    for (const ev of lista) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+      const info = document.createElement('div');
+      info.className = 'item-card-info';
+      const tit = document.createElement('strong');
+      tit.textContent = ev.descripcion || [ev.entidad, ev.anno].filter(Boolean).join(' · ') || ev.id;
+      const sub = document.createElement('span');
+      sub.className = 'ayuda';
+      sub.textContent = `${ev.entidad ? ev.entidad + ' · ' : ''}Activos: ${formatearEntero(ev.activos)} · Asistentes: ${formatearEntero(ev.asistentes)}`;
+      info.append(tit, sub);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'boton secundario';
+      btn.textContent = 'Ver programaciones';
+      btn.addEventListener('click', () => {
+        estado.progEvaluacionId = ev.id;
+        estado.programaciones = null;
+        activar('asistencia');
+      });
+      card.append(info, btn);
+      cont.append(card);
+    }
+  }
+
+  async function cargarProgramaciones() {
+    try {
+      const ev = estado.progEvaluacionId || estado.evaluacion || '';
+      const datos = await pedir('programaciones', ev ? { evaluacion: ev } : {});
+      estado.programaciones = datos.programaciones || [];
+      estado.sesionActivaId = datos.sesionActivaId || null;
+      ocultarAvisoAsist();
+      pintarProgramaciones();
+    } catch (error) {
+      mostrarAvisoAsist(error.message, true);
+    }
+  }
+
+  function pintarResumenEvalProg() {
+    const box = $('#prog-eval-resumen');
+    if (!box) return;
+    const evId = estado.progEvaluacionId || estado.evaluacion || '';
+    const ev = (estado.evaluaciones || []).find((e) => e.id === evId);
+    if (!ev) {
+      box.hidden = true;
+      return;
+    }
+    const cob = ev.activos > 0 ? `${((ev.asistentes / ev.activos) * 100).toFixed(1).replace('.', ',')} %` : '—';
+    box.hidden = false;
+    box.textContent = '';
+    const items = [
+      ['Entidad', ev.entidad || '—'],
+      ['Año', ev.anno || '—'],
+      ['Maestra activos', formatearEntero(ev.activos)],
+      ['Asistentes', formatearEntero(ev.asistentes)],
+      ['Cobertura', cob],
+    ];
+    for (const [rot, val] of items) {
+      const div = document.createElement('div');
+      div.className = 'prog-eval-stat';
+      const s1 = document.createElement('span');
+      s1.className = 'rotulo';
+      s1.textContent = rot;
+      const s2 = document.createElement('strong');
+      s2.textContent = val;
+      div.append(s1, s2);
+      box.append(div);
+    }
+  }
+
+  function pintarProgramaciones() {
+    pintarResumenEvalProg();
+    const cont = $('#lista-programaciones-cards');
+    if (!cont) return;
+    cont.textContent = '';
+    const lista = estado.programaciones || [];
+    if (lista.length === 0) {
+      cont.textContent = 'Sin programaciones disponibles.';
+      return;
+    }
+    for (const p of lista) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+
+      const info = document.createElement('div');
+      info.className = 'item-card-info';
+      const tit = document.createElement('strong');
+      tit.textContent = p.psicologo || `Programación ${p.id}`;
+      const sub = document.createElement('span');
+      sub.className = 'ayuda';
+      sub.textContent = [p.fecha, p.sede].filter(Boolean).join(' - ') || '—';
+      info.append(tit, sub);
+
+      const der = document.createElement('div');
+      der.className = 'item-card-der';
+      const estadoBadge = document.createElement('span');
+      const estCls = p.estado === 'En proceso' ? 'est-proceso' : (p.estado === 'Cerrada' ? 'est-cerrada' : 'est-pendiente');
+      estadoBadge.className = `estado-pill ${estCls}`;
+      estadoBadge.textContent = `${p.estadoTexto || p.estado}-${p.conteo ?? 0}`;
+
+      const btnVer = document.createElement('button');
+      btnVer.type = 'button';
+      btnVer.className = 'btn-icono';
+      btnVer.title = 'Ver programación';
+      btnVer.textContent = '👁';
+      btnVer.addEventListener('click', async () => {
+        try {
+          const det = await pedir('sesion', { id: p.id });
+          mostrarSesion(det);
+        } catch (e) {
+          mostrarAvisoAsist(e.message, true);
+        }
+      });
+
+      const btnAcc = document.createElement('button');
+      btnAcc.type = 'button';
+      btnAcc.className = 'btn-icono';
+      if (p.estado === 'Pendiente') {
+        btnAcc.title = 'Abrir sesión';
+        btnAcc.textContent = '▶';
+        btnAcc.disabled = !!(estado.sesionActivaId && estado.sesionActivaId !== p.id);
+        btnAcc.addEventListener('click', async () => {
+          try {
+            const det = await enviar('sesion/abrir', { programacionId: p.id });
+            mostrarSesion(det);
+            cargarProgramaciones();
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+      } else if (p.estado === 'En proceso') {
+        btnAcc.title = 'Cerrar sesión';
+        btnAcc.textContent = '■';
+        btnAcc.addEventListener('click', async () => {
+          try {
+            const det = await enviar('sesion/cerrar', { programacionId: p.id });
+            mostrarSesion(det);
+            cargarProgramaciones();
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+      } else {
+        btnAcc.title = 'Reabrir sesión';
+        btnAcc.textContent = '»';
+        btnAcc.addEventListener('click', async () => {
+          try {
+            const det = await enviar('sesion/reabrir', { programacionId: p.id });
+            mostrarSesion(det);
+            cargarProgramaciones();
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+      }
+      der.append(estadoBadge, btnVer, btnAcc);
+      card.append(info, der);
+      cont.append(card);
+    }
+  }
+
+  function mostrarSesion(det) {
+    estado.sesionActual = det;
+    const prog = det.programacion;
+    $('#bloque-programaciones').hidden = true;
+    $('#bloque-sesion').hidden = false;
+    $('#sesion-fecha').textContent = prog.fecha || '';
+    $('#sesion-titulo').textContent = prog.psicologo || 'Sesión';
+    $('#sesion-sede').textContent = prog.sede || prog.cliente || '';
+    $('#sesion-subtitulo').textContent = `${prog.direccion ? `Dirección: ${prog.direccion} · ` : ''}Estado: ${prog.estado}`;
+    $('#sesion-conteo').textContent = String(det.asistentes ?? 0);
+    const abierta = prog.estado === 'En proceso';
+    $('#btn-sesion-cerrar').hidden = !abierta;
+    $('#sesion-buscador-wrap').hidden = !abierta;
+    $('#emp-resultados').textContent = '';
+
+    const cont = $('#lista-participantes-cards');
+    cont.textContent = '';
+    const lista = det.participantes || [];
+    if (lista.length === 0) {
+      cont.textContent = 'Sin registros en esta sesión.';
+      return;
+    }
+    for (const part of lista) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+      const info = document.createElement('div');
+      info.className = 'item-card-info';
+      const tit = document.createElement('strong');
+      tit.textContent = `Forma ${part.forma || '—'}`;
+      const sub = document.createElement('span');
+      sub.className = 'ayuda';
+      sub.textContent = `CC: ${part.cedula || '—'} - ${part.nombre || part.empleadoId} - ${part.cargo || '—'}`;
+
+      const estRaw = String(part.estado || '');
+      const dilRaw = String(part.diligencia || '').toLowerCase();
+      let estLabel = 'Pendiente';
+      let estClass = 'asist-pendiente';
+      if (estRaw === '20' || dilRaw === 'aplicó' || dilRaw === 'aplico') {
+        estLabel = 'Aplicó';
+        estClass = 'asist-aplico';
+      } else if (estRaw === '21' || dilRaw.includes('no aplic')) {
+        estLabel = 'No aplicó';
+        estClass = 'asist-no-aplico';
+      }
+      const badge = document.createElement('span');
+      badge.className = `estado-pill ${estClass}`;
+      badge.textContent = estLabel;
+
+      info.append(tit, sub, badge);
+      card.append(info);
+
+      if (abierta) {
+        const acciones = document.createElement('div');
+        acciones.className = 'item-card-der';
+
+        const btnNoAsistio = document.createElement('button');
+        btnNoAsistio.type = 'button';
+        btnNoAsistio.className = 'btn-icono-limpio peligro';
+        btnNoAsistio.title = 'No asistió (elimina de asistencia)';
+        btnNoAsistio.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.1.45-2.1 1.17-2.83C14.12 14.44 12.96 14 12 14zm9.12 1.46L19.7 16.88l-1.42-1.42-1.06 1.06 1.42 1.42-1.42 1.42 1.06 1.06 1.42-1.42 1.42 1.42 1.06-1.06-1.42-1.42 1.42-1.42z"/></svg>';
+        btnNoAsistio.addEventListener('click', async () => {
+          try {
+            const nuevo = await enviar('asistencias/marcar', {
+              programacionId: prog.id,
+              empleadoId: part.empleadoId,
+              accion: 'no_asistio',
+            });
+            mostrarSesion(nuevo);
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+
+        const btnNoDil = document.createElement('button');
+        btnNoDil.type = 'button';
+        btnNoDil.className = 'btn-icono-limpio naranja';
+        btnNoDil.title = 'No diligencia voluntariamente';
+        btnNoDil.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-4.3 11.3L14.3 14.7 12 12.4l-2.3 2.3-1.4-1.4L10.6 11 8.3 8.7l1.4-1.4L12 9.6l2.3-2.3 1.4 1.4L13.4 11l2.3 2.3z"/></svg>';
+        btnNoDil.addEventListener('click', async () => {
+          try {
+            const nuevo = await enviar('asistencias/marcar', {
+              programacionId: prog.id,
+              empleadoId: part.empleadoId,
+              accion: 'no_diligencia',
+            });
+            mostrarSesion(nuevo);
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+
+        acciones.append(btnNoAsistio);
+
+        if (estLabel !== 'No aplicó') {
+          acciones.append(btnNoDil);
+        }
+
+        if (estLabel !== 'Aplicó') {
+          const btnOk = document.createElement('button');
+          btnOk.type = 'button';
+          btnOk.className = 'btn-icono-limpio ok';
+          btnOk.title = 'Aplicó';
+          btnOk.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.1.45-2.1 1.17-2.83C14.12 14.44 12.96 14 12 14zm9.6 1.6l-4.2 4.2-2.1-2.1-1.4 1.4 3.5 3.5 5.6-5.6z"/></svg>';
+          btnOk.addEventListener('click', async () => {
+            try {
+              const nuevo = await enviar('asistencias/marcar', {
+                programacionId: prog.id,
+                empleadoId: part.empleadoId,
+                accion: 'aplico',
+              });
+              mostrarSesion(nuevo);
+            } catch (e) {
+              mostrarAvisoAsist(e.message, true);
+            }
+          });
+          acciones.append(btnOk);
+        }
+
+        card.append(acciones);
+      }
+      cont.append(card);
+    }
+  }
+
+  $('#f-prog-evaluacion')?.addEventListener('change', () => cargarProgramaciones());
+  $('#btn-prog-refrescar')?.addEventListener('click', () => cargarProgramaciones());
+  $('#btn-seguridad-login')?.addEventListener('click', () => {
+    window.location.href = construirUrl(apiBase(), 'me', {});
+  });
+  $('#btn-seguridad-logout')?.addEventListener('click', () => {
+    window.location.reload();
+  });
+  $('#btn-sesion-volver')?.addEventListener('click', () => {
+    $('#bloque-sesion').hidden = true;
+    $('#bloque-programaciones').hidden = false;
+    cargarProgramaciones();
+  });
+  $('#btn-sesion-cerrar')?.addEventListener('click', async () => {
+    const prog = estado.sesionActual?.programacion;
+    if (!prog) return;
+    try {
+      const nuevo = await enviar('sesion/cerrar', { programacionId: prog.id });
+      mostrarSesion(nuevo);
+      cargarProgramaciones();
+    } catch (e) {
+      mostrarAvisoAsist(e.message, true);
+    }
+  });
+  $('#btn-emp-nuevo-toggle')?.addEventListener('click', () => {
+    const form = $('#emp-nuevo-form');
+    if (form) form.hidden = !form.hidden;
+  });
+
+  $('#btn-emp-crear')?.addEventListener('click', async () => {
+    const prog = estado.sesionActual?.programacion;
+    if (!prog) return;
+    try {
+      const nuevo = await enviar('empleados/crear', {
+        evaluacionId: prog.evaluacionId || estado.progEvaluacionId || estado.evaluacion || '',
+        programacionId: prog.id,
+        cedula: $('#n-emp-cedula')?.value || '',
+        nombre: $('#n-emp-nombre')?.value || '',
+        cargo: $('#n-emp-cargo')?.value || '',
+        forma: $('#n-emp-forma')?.value || 'A',
+      });
+      if ($('#emp-nuevo-form')) $('#emp-nuevo-form').hidden = true;
+      if ($('#n-emp-cedula')) $('#n-emp-cedula').value = '';
+      if ($('#n-emp-nombre')) $('#n-emp-nombre').value = '';
+      if ($('#n-emp-cargo')) $('#n-emp-cargo').value = '';
+      ocultarAvisoAsist();
+      mostrarSesion(nuevo);
+    } catch (e) {
+      mostrarAvisoAsist(e.message, true);
+    }
+  });
+
+  $('#btn-emp-buscar')?.addEventListener('click', async () => {
+    const prog = estado.sesionActual?.programacion;
+    if (!prog) return;
+    const q = ($('#f-emp-buscar')?.value || '').trim();
+    const cont = $('#emp-resultados');
+    cont.textContent = 'Buscando…';
+    try {
+      const datos = await pedir('empleados/buscar', {
+        evaluacion: prog.evaluacionId || estado.evaluacion || '',
+        programacion: prog.id,
+        q,
+      });
+      cont.textContent = '';
+      for (const emp of datos.empleados || []) {
+        const fila = document.createElement('div');
+        fila.className = 'emp-item';
+        const info = document.createElement('span');
+        info.textContent = `${emp.nombre} (${emp.cedula}) · ${emp.cargo}`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'boton';
+        if (emp.yaRegistrado) {
+          btn.textContent = 'Ya registrado';
+          btn.disabled = true;
+        } else if (emp.enOtraSesion) {
+          btn.textContent = 'En otra sesión';
+          btn.disabled = true;
+        } else {
+          btn.textContent = 'Asignar';
+          btn.addEventListener('click', async () => {
+            try {
+              const nuevo = await enviar('asistencias/asignar', {
+                programacionId: prog.id,
+                empleadoId: emp.id,
+              });
+              mostrarSesion(nuevo);
+            } catch (e) {
+              mostrarAvisoAsist(e.message, true);
+            }
+          });
+        }
+        fila.append(info, btn);
+        cont.append(fila);
+      }
+      if ((datos.empleados || []).length === 0) {
+        cont.textContent = 'Sin coincidencias.';
+      }
+    } catch (e) {
+      cont.textContent = e.message;
+    }
+  });
+
   $('#btn-exportar-faltantes')?.addEventListener('click', () => {
     if (!estado.evaluacion) return;
     window.location.href = urlFaltantesCsv();
@@ -1397,9 +1881,52 @@ function iniciar() {
     pintarMapa();
   });
 
+  async function aplicarVisibilidadRoles() {
+    try {
+      const salud = await pedir('salud', {});
+      if (salud && salud.version && $('#pie-version')) {
+        $('#pie-version').textContent = `v${salud.version}`;
+      }
+    } catch {
+    }
+
+    let me = null;
+    try {
+      me = await pedir('me', {});
+    } catch {
+    }
+
+    const id = estado.identidad || (me && me.identidad) || null;
+    const alc = estado.alcance || {};
+    const correo = String((id && (id.correo || id.email)) || alc.correo || '').toLowerCase();
+    const rol = String((id && (id.rol || id.role)) || alc.rol || alc.tipo || '').toLowerCase();
+    const esAdmin = (me && me.sso === false)
+      || !!(alc.esAdmin || alc.admin || alc.permitidos === null)
+      || rol.includes('admin')
+      || correo.startsWith('admin@');
+    const mostrarAsistencia = esAdmin || ['lider', 'psicologo'].some((r) => rol.includes(r));
+
+    if (id || correo !== '') {
+      if ($('#btn-seguridad-login')) $('#btn-seguridad-login').hidden = true;
+      if ($('#btn-seguridad-logout')) $('#btn-seguridad-logout').hidden = false;
+    }
+    if ($('#link-appsheet-movil')) $('#link-appsheet-movil').hidden = !esAdmin;
+    if ($('#link-appsheet-web')) $('#link-appsheet-web').hidden = !esAdmin;
+    $('#link-appsheet-movil')?.addEventListener('click', () => {
+      window.open('https://www.appsheet.com/newshortcut/641a1c70-07d8-465a-ad9a-d56f7048a95c', '_blank', 'noopener');
+    });
+    $('#link-appsheet-web')?.addEventListener('click', () => {
+      window.open('https://www.appsheet.com/start/641a1c70-07d8-465a-ad9a-d56f7048a95c', '_blank', 'noopener');
+    });
+    for (const el of document.querySelectorAll('[data-grupo="asistencia"], .nav-raiz-btn[data-modulo="asistencia"]')) {
+      el.hidden = !mostrarAsistencia;
+    }
+  }
+
   (async () => {
     try {
       await cargarAlcance();
+      await aplicarVisibilidadRoles();
       await cargarEvaluaciones();
       estado.filtros = leerFiltros();
       await Promise.all([cargarCobertura(), cargarResultados()]);

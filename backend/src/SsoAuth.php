@@ -138,6 +138,42 @@ final class SsoAuth
         return is_string($valor) && $valor !== '' && $valor !== '0';
     }
 
+    /**
+     * Guarda las credenciales de un login a medio camino.
+     *
+     * El segundo factor obliga a un segundo intento: entre los dos, las
+     * credenciales quedan en la sesion del SERVIDOR (no en la pagina: el
+     * navegador no las vuelve a mostrar). Se toman (y borran) en el reintento.
+     */
+    public static function guardarLoginPendiente(string $email, string $password): void
+    {
+        self::asegurarSesion();
+        $_SESSION['sso_login_pendiente'] = ['email' => $email, 'password' => $password];
+    }
+
+    /**
+     * Toma (y borra) las credenciales del login a medio camino.
+     *
+     * @return array{email:string,password:string}|null
+     */
+    public static function loginPendiente(): ?array
+    {
+        self::asegurarSesion();
+        $pendiente = $_SESSION['sso_login_pendiente'] ?? null;
+        unset($_SESSION['sso_login_pendiente']);
+
+        if (!is_array($pendiente)) {
+            return null;
+        }
+        $email = (string)($pendiente['email'] ?? '');
+        $password = (string)($pendiente['password'] ?? '');
+        if ($email === '' || $password === '') {
+            return null;
+        }
+
+        return ['email' => $email, 'password' => $password];
+    }
+
     private static function esHttps(): bool
     {
         if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
