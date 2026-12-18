@@ -27,9 +27,14 @@ final class AsistenciaService
     /** @return array{programaciones: array<int, array<string, mixed>>, sesionActivaId: ?string} */
     public function listarProgramaciones(?string $emailPsicologo = null, bool $esAdmin = false, ?string $evaluacionId = null): array
     {
+        $emailNorm = CoverageService::normalizarTexto((string)$emailPsicologo);
+        // Fail closed: un rol no admin sin correo resuelto no ve nada.
+        if (!$esAdmin && $emailNorm === '') {
+            return ['programaciones' => [], 'sesionActivaId' => null];
+        }
+
         $tabla = $this->leerSeguro('Programaciones');
         $idx = self::indice($tabla['encabezado']);
-        $emailNorm = CoverageService::normalizarTexto((string)$emailPsicologo);
         $evFiltro = trim((string)$evaluacionId);
 
         $proveedores = $this->mapaProveedores();
@@ -55,7 +60,7 @@ final class AsistenciaService
             $emailProv = $prov['email'] ?? '';
             $nombrePsicologo = $prov['nombre'] ?? $psicologoKey;
 
-            if (!$esAdmin && $emailNorm !== '' && CoverageService::normalizarTexto($emailProv) !== $emailNorm) {
+            if (!$esAdmin && CoverageService::normalizarTexto($emailProv) !== $emailNorm) {
                 continue;
             }
 
@@ -131,17 +136,46 @@ final class AsistenciaService
         ];
     }
 
-    public function abrirSesion(string $programacionId, ?string $emailPsicologo = null): array
+    /**
+     * Datos de una programación solo si el actor puede operarla (dueño o
+     * admin/líder). Lanza AccesoDenegado con código 404 si no existe o 403 si
+     * es ajena.
+     *
+     * @return array<string, mixed>
+     */
+    public function exigirAcceso(string $programacionId, ?string $emailPsicologo = null, bool $puedeTodo = false): array
     {
-        $listado = $this->listarProgramaciones($emailPsicologo, false);
+        return $this->programacionConAcceso($programacionId, $emailPsicologo, $puedeTodo)['datos'];
+    }
+
+    /** @return array{indice:int, idx:array<string,int>, fila:array<int,string>, datos:array<string,mixed>} */
+    private function programacionConAcceso(string $programacionId, ?string $emailPsicologo, bool $puedeTodo): array
+    {
+        $prog = $this->buscarProgramacion($programacionId);
+        if ($prog === null) {
+            throw new AccesoDenegado("No se encontró la programación '{$programacionId}'.", 404);
+        }
+        if ($puedeTodo) {
+            return $prog;
+        }
+        $emailNorm = CoverageService::normalizarTexto((string)$emailPsicologo);
+        $duenoNorm = CoverageService::normalizarTexto((string)($prog['datos']['emailPsicologo'] ?? ''));
+        if ($emailNorm === '' || $duenoNorm === '' || $emailNorm !== $duenoNorm) {
+            throw new AccesoDenegado('No tienes acceso a esta programación.', 403);
+        }
+        return $prog;
+    }
+
+    public function abrirSesion(string $programacionId, ?string $emailPsicologo = null, bool $puedeTodo = false): array
+    {
+        $prog = $this->programacionConAcceso($programacionId, $emailPsicologo, $puedeTodo);
+        // Una sesión abierta por psicólogo: se consulta con el dueño de la
+        // programación, no con el actor (un admin puede abrir la de otro).
+        $listado = $this->listarProgramaciones((string)($prog['datos']['emailPsicologo'] ?? ''), false);
         if ($listado['sesionActivaId'] !== null && $listado['sesionActivaId'] !== $programacionId) {
             throw new \RuntimeException(
                 "Ya tienes una sesión abierta ({$listado['sesionActivaId']}). Ciérrala antes de abrir otra."
             );
-        }
-        $prog = $this->buscarProgramacion($programacionId);
-        if ($prog === null) {
-            throw new \RuntimeException("No se encontró la programación '{$programacionId}'.");
         }
         $fila = $prog['fila'];
         $colEstado = $prog['idx']['estado'] ?? null;
@@ -156,16 +190,22 @@ final class AsistenciaService
      * Busca empleados activos de la evaluación por nombre, cargo o cédula.
      * Marca cuáles ya están en esta sesión o en otra sesión abierta.
      */
-    public function buscarEmpleados(string $evaluacionId, string $programacionId, string $query): array
-    {
+    public function buscarEmpleados(
+        string $evaluacionId,
+        string $programacionId,
+        string $query,
+        ?string $emailPsicologo = null,
+        bool $puedeTodo = false
+    ): array {
+        $datos = $this->exigirAcceso($programacionId, $emailPsicologo, $puedeTodo);
+        if ($evaluacionId !== (string)($datos['evaluacionId'] ?? '')) {
+            throw new AccesoDenegado('La evaluación no corresponde a la programación.', 403);
+        }
         $q = CoverageService::normalizarTexto($query);
         $enSesionActual = [];
         $enOtraSesion = [];
 
         $progsAbiertas = [];
-        foreach ($this->leerSeguro('Programaciones')['filas'] as $p) {
-            // Se indexan por id si están en proceso
-        }
         $tablaProg = $this->leerSeguro('Programaciones');
         $idxProg = self::indice($tablaProg['encabezado']);
         foreach ($tablaProg['filas'] as $p) {
@@ -225,15 +265,23 @@ final class AsistenciaService
         return $resultados;
     }
 
-    public function asignarParticipante(string $programacionId, string $empleadoId): array
-    {
-        $prog = $this->buscarProgramacion($programacionId);
-        if ($prog === null) {
-            throw new \RuntimeException("No se encontró la programación '{$programacionId}'.");
-        }
+    public function asignarParticipante(
+        string $programacionId,
+        string $empleadoId,
+        ?string $emailPsicologo = null,
+        bool $puedeTodo = false
+    ): array {
+        $datos = $this->exigirAcceso($programacionId, $emailPsicologo, $puedeTodo);
         $emp = $this->mapaEmpleados()[$empleadoId] ?? null;
         if ($emp === null) {
             throw new \RuntimeException("No se encontró el empleado '{$empleadoId}'.");
+        }
+        $evEmp = (string)($emp['evaluacion_id'] ?? '');
+        if ($evEmp === '') {
+            $evEmp = (string)(CoverageService::idEmpleado($empleadoId)['evaluacion_id'] ?? '');
+        }
+        if ($evEmp !== (string)($datos['evaluacionId'] ?? '')) {
+            throw new AccesoDenegado('El empleado no pertenece a la evaluación de la programación.', 403);
         }
 
         $tablaAsist = $this->leerSeguro('Asistencias');
@@ -253,8 +301,14 @@ final class AsistenciaService
         return $this->detalleSesion($programacionId);
     }
 
-    public function marcarParticipante(string $programacionId, string $empleadoId, string $accion): array
-    {
+    public function marcarParticipante(
+        string $programacionId,
+        string $empleadoId,
+        string $accion,
+        ?string $emailPsicologo = null,
+        bool $puedeTodo = false
+    ): array {
+        $this->exigirAcceso($programacionId, $emailPsicologo, $puedeTodo);
         $tablaAsist = $this->leerSeguro('Asistencias');
         $idx = self::indice($tablaAsist['encabezado']);
         foreach ($tablaAsist['filas'] as $i => $fila) {
@@ -280,12 +334,9 @@ final class AsistenciaService
         return $this->detalleSesion($programacionId);
     }
 
-    public function cerrarSesion(string $programacionId): array
+    public function cerrarSesion(string $programacionId, ?string $emailPsicologo = null, bool $puedeTodo = false): array
     {
-        $prog = $this->buscarProgramacion($programacionId);
-        if ($prog === null) {
-            throw new \RuntimeException("No se encontró la programación '{$programacionId}'.");
-        }
+        $prog = $this->programacionConAcceso($programacionId, $emailPsicologo, $puedeTodo);
         if ($prog['datos']['estado'] !== self::ESTADO_EN_PROCESO) {
             throw new \RuntimeException("Solo se puede cerrar una programación que esté En proceso.");
         }
@@ -343,8 +394,17 @@ final class AsistenciaService
      *
      * @param array{cedula?:string, nombre?:string, cargo?:string, forma?:string} $datos
      */
-    public function crearEmpleadoYAsignar(string $evaluacionId, string $programacionId, array $datos): array
-    {
+    public function crearEmpleadoYAsignar(
+        string $evaluacionId,
+        string $programacionId,
+        array $datos,
+        ?string $emailPsicologo = null,
+        bool $puedeTodo = false
+    ): array {
+        $prog = $this->programacionConAcceso($programacionId, $emailPsicologo, $puedeTodo);
+        if ($evaluacionId !== (string)($prog['datos']['evaluacionId'] ?? '')) {
+            throw new AccesoDenegado('La evaluación no corresponde a la programación.', 403);
+        }
         $cedula = trim((string)($datos['cedula'] ?? ''));
         $nombre = trim((string)($datos['nombre'] ?? ''));
         $cargo = trim((string)($datos['cargo'] ?? ''));
@@ -377,13 +437,13 @@ final class AsistenciaService
         self::poner($nueva, $idxEmp, 'created_at', $ahora);
 
         $this->agregarFila('Empleados', $nueva);
-        return $this->asignarParticipante($programacionId, $nuevoId);
+        return $this->asignarParticipante($programacionId, $nuevoId, $emailPsicologo, $puedeTodo);
     }
 
     public function reabrirSesion(string $programacionId, bool $esAdminOLider): array
     {
         if (!$esAdminOLider) {
-            throw new \RuntimeException("Solo un Admin o Psicólogo líder puede reabrir una programación.");
+            throw new AccesoDenegado('Solo un Admin o Psicólogo líder puede reabrir una programación.', 403);
         }
         $prog = $this->buscarProgramacion($programacionId);
         if ($prog === null) {
@@ -578,11 +638,13 @@ final class AsistenciaService
         foreach ($tabla['filas'] as $fila) {
             $id = self::campo($fila, $idx, 'id');
             if ($id !== '') {
+                $par = CoverageService::idEmpleado($id);
                 $mapa[$id] = [
                     'cedula' => self::campo($fila, $idx, 'cedula'),
                     'nombre_completo' => self::campo($fila, $idx, 'nombre_completo'),
                     'desc_cargo' => self::campo($fila, $idx, 'desc_cargo'),
                     'forma' => self::campo($fila, $idx, 'forma'),
+                    'evaluacion_id' => $par['evaluacion_id'] ?? self::campo($fila, $idx, 'evaluacion_id'),
                 ];
             }
         }

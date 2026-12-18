@@ -304,6 +304,117 @@ export function fechaCorta(iso) {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
+/**
+ * Visibilidad del menú y roles a partir de la respuesta de /api/me.
+ *
+ * `/api/me` devuelve la identidad ANIDADA:
+ *   { sso, identidad: { usuario: { email, rol_id, rol_nombre }, tenants, permisos },
+ *     alcance: { nits, sin_cliente, sin_crm, error } }
+ * El rol puede llegar null si el CRM no lo resolvió. En ese caso el menú de
+ * Aplicación se MUESTRA igual (degradar, no ocultar): la autorización real la
+ * hacen las rutas por dueño de la programación y alcance de cliente.
+ * Solo el rol Cliente queda fuera del menú de Aplicación.
+ *
+ * También acepta la forma plana antigua ({ correo, rol }) por compatibilidad.
+ */
+export function visibilidadRoles(me) {
+  const m = me && typeof me === 'object' ? me : {};
+  const id = m.identidad && typeof m.identidad === 'object' ? m.identidad : null;
+  const alc = m.alcance && typeof m.alcance === 'object' ? m.alcance : {};
+  const usuario = (id && id.usuario && typeof id.usuario === 'object' ? id.usuario : null)
+    || (id && (id.correo || id.email || id.rol || id.role) ? id : {});
+  const rolObj = usuario.rol && typeof usuario.rol === 'object' ? usuario.rol : null;
+
+  const norm = (valor) => String(valor ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const correo = String(usuario.correo || usuario.email || alc.correo || '').trim().toLowerCase();
+  const rolId = Number(usuario.rol_id ?? usuario.role_id ?? rolObj?.id ?? 0) || 0;
+  const rolNombre = String(
+    usuario.rol_nombre
+    ?? rolObj?.nombre
+    ?? rolObj?.name
+    ?? (typeof usuario.rol === 'string' ? usuario.rol : '')
+    ?? ''
+  ).trim();
+  const rol = norm(rolNombre);
+  const permisos = Array.isArray(id?.permisos) ? id.permisos.map(String) : [];
+
+  const local = m.sso === false;
+  const esAdmin = local
+    || rolId === 1
+    || rol.includes('admin')
+    || rol.startsWith('super')
+    || correo.startsWith('admin@')
+    || permisos.includes('*')
+    || !!(alc.esAdmin || alc.admin || alc.permitidos === null);
+  const esLider = esAdmin || rolId === 6 || rol.includes('lider');
+  const esPsicologo = esLider || rolId === 7 || rol.includes('psicolog');
+  const esCliente = !esAdmin && (rolId === 5 || rol.includes('cliente'));
+  const rolConocido = rolId > 0 || rol !== '';
+  const puedeVerAplicacion = !esCliente;
+
+  return {
+    correo,
+    rolId,
+    rolNombre,
+    rol,
+    esAdmin,
+    esLider,
+    esPsicologo,
+    esCliente,
+    rolConocido,
+    puedeVerAplicacion,
+    mostrarAsistencia: puedeVerAplicacion,
+    sesion: !!(id || correo !== ''),
+  };
+}
+
+// ------------------------------------------------------------------ sincronizar --
+
+/**
+ * Qué falta para poder sincronizar contra la tabulación.
+ *
+ * Devuelve el mensaje de error, o null cuando está todo. No inventa: sin
+ * programación destino no hay evaluación contra la que cruzar, y sin hoja no
+ * hay tabulación.
+ */
+export function validarSincronizacion(campos) {
+  const c = campos && typeof campos === 'object' ? campos : {};
+  const sheetId = String(c.sheetId ?? '').trim();
+  const programacionId = String(c.programacionId ?? '').trim();
+  if (sheetId === '') return 'Falta el ID de la hoja de tabulación.';
+  if (programacionId === '') return 'Elegí la programación destino.';
+  return null;
+}
+
+/**
+ * El resumen de la sincronización, listo para pintar.
+ *
+ * Un contador que no vino se muestra como "Sin dato": nunca 0, porque 0
+ * significa "no se actualizó nada" y "no vino" es otra cosa.
+ */
+export function formatearResumenSincronizacion(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const n = (v) => formatearEntero(typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const items = [
+    { rotulo: 'Tabulados leídos', valor: n(p.tabulados) },
+    { rotulo: 'Empleados a actualizar', valor: n(p.actualizadosEmp) },
+    { rotulo: 'Fecha asignada', valor: n(p.fechaAsignada) },
+    { rotulo: 'Inactivos', valor: n(p.inactivados) },
+    { rotulo: 'Asistencias nuevas', valor: n(p.nuevasAsistencias) },
+  ];
+  return {
+    titulo: p.dryRun === false ? 'Sincronización aplicada' : 'Vista previa (no se escribió nada)',
+    items,
+    lineas: items.map((i) => `${i.rotulo}: ${i.valor}`),
+    detalles: Array.isArray(p.detalles) ? p.detalles.map((d) => String(d)) : [],
+  };
+}
+
 // ------------------------------------------------------------------ interfaz --
 
 if (typeof document !== 'undefined') {
@@ -409,6 +520,9 @@ function iniciar() {
       $('#bloque-programaciones').hidden = false;
       poblarFiltroProgEvaluacion();
       if (!estado.programaciones) cargarProgramaciones();
+    }
+    if (nombre === 'sincronizar') {
+      cargarProgramacionesSync();
     }
   }
 
@@ -1881,6 +1995,162 @@ function iniciar() {
     pintarMapa();
   });
 
+  // ------------------------------------------------------------ sincronizar --
+  function mostrarAvisoSync(texto, esError = false) {
+    const aviso = $('#aviso-sincronizar');
+    if (!aviso) return;
+    aviso.textContent = texto;
+    aviso.classList.toggle('error', esError);
+    aviso.hidden = false;
+  }
+
+  function ocultarAvisoSync() {
+    const aviso = $('#aviso-sincronizar');
+    if (aviso) aviso.hidden = true;
+  }
+
+  function mostrarResultadoSync(mensaje, esError = false) {
+    const cont = $('#sync-resultado');
+    if (!cont) return;
+    cont.textContent = '';
+    cont.hidden = false;
+    cont.classList.toggle('sync-error', !!esError);
+    cont.textContent = mensaje;
+  }
+
+  /** Pinta el resumen con nodos del DOM: los detalles vienen de la hoja. */
+  function pintarResumenSync(datos) {
+    const cont = $('#sync-resultado');
+    if (!cont) return;
+    const resumen = formatearResumenSincronizacion(datos);
+    cont.textContent = '';
+    cont.hidden = false;
+    cont.classList.remove('sync-error');
+
+    const titulo = document.createElement('p');
+    titulo.className = 'sync-exito';
+    titulo.textContent = resumen.titulo;
+    cont.append(titulo);
+
+    const grid = document.createElement('div');
+    grid.className = 'sync-resumen';
+    for (const item of resumen.items) {
+      const caja = document.createElement('div');
+      caja.className = 'sync-item';
+      const rotulo = document.createElement('span');
+      rotulo.className = 'rotulo';
+      rotulo.textContent = item.rotulo;
+      const valor = document.createElement('span');
+      valor.className = 'valor';
+      valor.textContent = item.valor;
+      caja.append(rotulo, valor);
+      grid.append(caja);
+    }
+    cont.append(grid);
+
+    if (resumen.detalles.length) {
+      const detalle = document.createElement('div');
+      detalle.className = 'sync-detalle';
+      const fuerte = document.createElement('strong');
+      fuerte.textContent = 'Detalle:';
+      detalle.append(fuerte);
+      for (const linea of resumen.detalles) {
+        const p = document.createElement('div');
+        p.textContent = '• ' + linea;
+        detalle.append(p);
+      }
+      cont.append(detalle);
+    }
+  }
+
+  /** Las programaciones que el admin puede usar como destino del cruce. */
+  async function cargarProgramacionesSync() {
+    const sel = $('#f-sync-programacion');
+    if (!sel) return;
+    try {
+      const datos = await pedir('programaciones', {});
+      const lista = datos.programaciones || [];
+      sel.textContent = '';
+      if (lista.length === 0) {
+        const op = document.createElement('option');
+        op.value = '';
+        op.textContent = 'Sin programaciones disponibles';
+        sel.append(op);
+        return;
+      }
+      for (const p of lista) {
+        const op = document.createElement('option');
+        op.value = p.id;
+        op.textContent = [p.fecha, p.sede, p.cliente, p.psicologo, p.estadoTexto]
+          .filter(Boolean)
+          .join(' · ');
+        sel.append(op);
+      }
+    } catch (error) {
+      mostrarAvisoSync(error.message, true);
+    }
+  }
+
+  function invalidarEjecucionSync() {
+    const btn = $('#btn-sync-ejecutar');
+    if (btn) btn.disabled = true;
+  }
+
+  async function ejecutarSincronizar(dryRun) {
+    const sheetId = ($('#f-sync-sheet-id')?.value || '').trim();
+    const gid = ($('#f-sync-gid')?.value || '').trim();
+    const programacionId = ($('#f-sync-programacion')?.value || '').trim();
+
+    const error = validarSincronizacion({ sheetId, programacionId });
+    if (error) {
+      mostrarAvisoSync(error, true);
+      return;
+    }
+
+    const btnDry = $('#btn-sync-dryrun');
+    const btnExec = $('#btn-sync-ejecutar');
+    if (btnDry) btnDry.disabled = true;
+    if (btnExec) btnExec.disabled = true;
+    ocultarAvisoSync();
+    const cont = $('#sync-resultado');
+    if (cont) {
+      cont.hidden = true;
+      cont.textContent = '';
+    }
+
+    try {
+      const datos = await enviar('sincronizar-tabular', {
+        sheetId,
+        programacionId,
+        gid,
+        dryRun,
+      });
+
+      if (datos.ok) {
+        pintarResumenSync(datos);
+        if (dryRun) {
+          // Solo después de ver la vista previa se habilita escribir.
+          if (btnExec) btnExec.disabled = false;
+        } else {
+          await cargarCobertura(true);
+          await cargarResultados(true);
+        }
+      } else {
+        mostrarResultadoSync(datos.error || 'Error desconocido', true);
+      }
+    } catch (e) {
+      mostrarResultadoSync(e.message, true);
+    } finally {
+      if (btnDry) btnDry.disabled = false;
+    }
+  }
+
+  $('#btn-sync-dryrun')?.addEventListener('click', () => ejecutarSincronizar(true));
+  $('#btn-sync-ejecutar')?.addEventListener('click', () => ejecutarSincronizar(false));
+  for (const sel of ['#f-sync-sheet-id', '#f-sync-gid', '#f-sync-programacion']) {
+    $(sel)?.addEventListener('change', invalidarEjecucionSync);
+  }
+
   async function aplicarVisibilidadRoles() {
     try {
       const salud = await pedir('salud', {});
@@ -1896,17 +2166,15 @@ function iniciar() {
     } catch {
     }
 
-    const id = estado.identidad || (me && me.identidad) || null;
-    const alc = estado.alcance || {};
-    const correo = String((id && (id.correo || id.email)) || alc.correo || '').toLowerCase();
-    const rol = String((id && (id.rol || id.role)) || alc.rol || alc.tipo || '').toLowerCase();
-    const esAdmin = (me && me.sso === false)
-      || !!(alc.esAdmin || alc.admin || alc.permitidos === null)
-      || rol.includes('admin')
-      || correo.startsWith('admin@');
-    const mostrarAsistencia = esAdmin || ['lider', 'psicologo'].some((r) => rol.includes(r));
+    const vis = visibilidadRoles({
+      ...(me || {}),
+      identidad: estado.identidad || (me && me.identidad) || null,
+      alcance: estado.alcance || (me && me.alcance) || null,
+    });
+    const esAdmin = vis.esAdmin;
+    const mostrarAsistencia = vis.mostrarAsistencia;
 
-    if (id || correo !== '') {
+    if (vis.sesion) {
       if ($('#btn-seguridad-login')) $('#btn-seguridad-login').hidden = true;
       if ($('#btn-seguridad-logout')) $('#btn-seguridad-logout').hidden = false;
     }
@@ -1920,6 +2188,25 @@ function iniciar() {
     });
     for (const el of document.querySelectorAll('[data-grupo="asistencia"], .nav-raiz-btn[data-modulo="asistencia"]')) {
       el.hidden = !mostrarAsistencia;
+    }
+    // Las pestañas de admin (p.ej. Sincronizar) se ocultan para todos los
+    // demás: son de a uno, pero la lista es la que manda.
+    for (const tab of document.querySelectorAll('.tab[data-admin="true"]')) {
+      tab.hidden = !esAdmin;
+    }
+
+    /*
+     * Si la pestaña activa (o el hash de entrada) está oculta —porque es de
+     * admin o porque su grupo no se muestra—, volver a Cobertura para no
+     * quedar en un panel sin menú.
+     */
+    const tabActivo = document.querySelector('.tab[aria-selected="true"]');
+    const grupoActivo = tabActivo && tabActivo.closest('.nav-grupo');
+    const grupoOculto = !!grupoActivo && !!grupoActivo.hidden;
+    if (tabActivo && (tabActivo.hidden || grupoOculto)) {
+      const navEl = document.querySelector('.tabs');
+      if (navEl && navEl.dataset.modulo === 'asistencia') delete navEl.dataset.modulo;
+      activar('cobertura');
     }
   }
 

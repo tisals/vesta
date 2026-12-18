@@ -106,6 +106,64 @@ final class SheetAdapter implements ConnectionLayer
     }
 
     /**
+     * Agrega varias filas de una vez: un solo pedido a la API.
+     *
+     * El cruce de tabulación puede escribir cientos de filas. Pedirlas de a
+     * una (con una pausa entre cada una, como hace el script de consola)
+     * revienta el tiempo máximo de un request HTTP; por lote, la misma
+     * operación entra en el quota de escrituras por minuto.
+     *
+     * @param string[][] $filas
+     */
+    public function agregarFilas(string $tab, array $filas): void
+    {
+        if (!$filas) {
+            return;
+        }
+        $this->exigirId();
+        $rango = "'" . str_replace("'", "''", $tab) . "'";
+        $body = new \Google\Service\Sheets\ValueRange([
+            'values' => array_values(array_map(
+                static fn(array $fila) => array_values($fila),
+                $filas
+            )),
+        ]);
+        $this->servicio()->spreadsheets_values->append(
+            $this->spreadsheetId,
+            $rango,
+            $body,
+            ['valueInputOption' => 'USER_ENTERED', 'insertDataOption' => 'INSERT_ROWS']
+        );
+    }
+
+    /**
+     * Actualiza varias filas de una vez: un solo batchUpdate.
+     *
+     * @param array<int, array{indice:int, fila:string[]}> $cambios
+     */
+    public function actualizarFilas(string $tab, array $cambios): void
+    {
+        if (!$cambios) {
+            return;
+        }
+        $this->exigirId();
+        $nombre = "'" . str_replace("'", "''", $tab) . "'";
+        $data = [];
+        foreach ($cambios as $cambio) {
+            $numFilaSheet = (int)$cambio['indice'] + 2; // 1 = encabezado
+            $data[] = new \Google\Service\Sheets\ValueRange([
+                'range' => $nombre . '!A' . $numFilaSheet,
+                'values' => [array_values((array)$cambio['fila'])],
+            ]);
+        }
+        $body = new \Google\Service\Sheets\BatchUpdateValuesRequest([
+            'valueInputOption' => 'USER_ENTERED',
+            'data' => $data,
+        ]);
+        $this->servicio()->spreadsheets_values->batchUpdate($this->spreadsheetId, $body);
+    }
+
+    /**
      * @param int $indiceFilaBase0 índice de la fila de datos (0 = primera fila después del encabezado)
      * @param string[] $fila
      */

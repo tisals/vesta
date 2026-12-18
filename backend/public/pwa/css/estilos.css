@@ -267,6 +267,11 @@ button.boton {
 
 button.boton:hover { background: var(--color-principal-oscuro); border-color: var(--color-principal-oscuro); }
 
+button.boton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 button.boton.secundario {
   background: transparent;
   color: var(--color-principal-oscuro);
@@ -1722,4 +1727,85 @@ html[data-tema="oscuro"] .gauge-svg circle {
 
 .tabs .tab[hidden] {
   display: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Sincronizar (admin) — panel de sincronización contra tabulación
+   --------------------------------------------------------------------------- */
+.sync-resultado {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: #f5f7fa;
+  border: 1px solid #d9e2ec;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.sync-resultado .sync-resumen {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.sync-resultado .sync-item {
+  background: #ffffff;
+  border: 1px solid #d9e2ec;
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  text-align: center;
+}
+
+.sync-resultado .sync-item .rotulo {
+  display: block;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  color: #616e7c;
+  margin-bottom: 0.2rem;
+}
+
+.sync-resultado .sync-item .valor {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #1f2933;
+}
+
+.sync-resultado .sync-detalle {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #d9e2ec;
+  font-size: 0.85rem;
+  color: #3e4c59;
+}
+
+.sync-resultado .sync-error {
+  color: #d71919;
+  font-weight: 600;
+}
+
+.sync-resultado .sync-exito {
+  color: #09812e;
+  font-weight: 600;
+}
+
+html[data-tema="oscuro"] .sync-resultado {
+  background: #22282e;
+  border-color: #2f3740;
+  color: #e4e7eb;
+}
+
+html[data-tema="oscuro"] .sync-resultado .sync-item {
+  background: #1c2126;
+  border-color: #2f3740;
+}
+
+html[data-tema="oscuro"] .sync-resultado .sync-item .valor {
+  color: #f5f7fa;
+}
+
+html[data-tema="oscuro"] .sync-resultado .sync-detalle {
+  border-color: #2f3740;
+  color: #cbd2d9;
 }

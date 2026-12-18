@@ -55,6 +55,7 @@
       <span class="nav-grupo-titulo">Aplicación</span>
       <button class="tab" role="tab" id="tab-evaluaciones" aria-controls="panel-evaluaciones" aria-selected="false" data-tab="evaluaciones">Evaluaciones</button>
       <button class="tab" role="tab" id="tab-asistencia" aria-controls="panel-asistencia" aria-selected="false" data-tab="asistencia">Mis programaciones</button>
+      <button class="tab" role="tab" id="tab-sincronizar" aria-controls="panel-sincronizar" aria-selected="false" data-tab="sincronizar" data-admin="true" hidden>Sincronizar</button>
     </div>
     <div class="nav-grupo" data-grupo="seguridad">
       <span class="nav-grupo-titulo">Seguridad</span>
@@ -350,6 +351,52 @@
     <div class="pendiente">
       <h2>Pruebas adicionales</h2>
       <p>Faltan las pruebas complementarias del proceso (no las del cuestionario). Se muestran cuando estén tabuladas.</p>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------- Sincronizar (admin) -->
+  <section class="panel" id="panel-sincronizar" role="tabpanel" aria-labelledby="tab-sincronizar">
+    <div id="aviso-sincronizar" class="estado" hidden></div>
+
+    <div class="bloque">
+      <div class="mapa-cabecera">
+        <h2>Sincronizar contra tabulación</h2>
+      </div>
+      <p class="ayuda">
+        Cruza la tabulación publicada contra <strong>Empleados</strong> y <strong>Asistencias</strong>:
+        escribe la fecha de evaluación, deja inactivos a los retirados y registra las asistencias que faltan.
+        El cruce es contra <strong>una evaluación</strong>: la de la programación destino.
+      </p>
+
+      <div class="param-panel">
+        <div class="param-grid">
+          <div class="campo">
+            <label for="f-sync-sheet-id">ID de la hoja de tabulación</label>
+            <input id="f-sync-sheet-id" type="text" autocomplete="off" placeholder="ID largo de la hoja de Google Sheets">
+          </div>
+          <div class="campo">
+            <label for="f-sync-gid">GID de la pestaña (opcional)</label>
+            <input id="f-sync-gid" type="text" autocomplete="off" placeholder="Solo si la hoja tiene varias pestañas">
+          </div>
+          <div class="campo">
+            <label for="f-sync-programacion">Programación destino</label>
+            <select id="f-sync-programacion">
+              <option value="">Cargando programaciones…</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="acciones-filtro">
+        <button class="boton secundario" id="btn-sync-dryrun" type="button">Previsualizar</button>
+        <button class="boton" id="btn-sync-ejecutar" type="button" disabled>Ejecutar</button>
+      </div>
+      <p class="ayuda">
+        <strong>Previsualizar</strong> no escribe nada: muestra qué se cambiaría.
+        <strong>Ejecutar</strong> aplica el cruce y purga la caché (queda disponible después de una vista previa).
+      </p>
+
+      <div id="sync-resultado" class="sync-resultado" hidden></div>
     </div>
   </section>
 

@@ -73,6 +73,46 @@ final class CacheConexion implements ConnectionLayer
         return $borrados;
     }
 
+    /**
+     * Agrega varias filas de una vez (un solo pedido) y purga la caché.
+     *
+     * @param string[][] $filas
+     */
+    public function agregarFilas(string $tab, array $filas): void
+    {
+        if (!$filas) {
+            return;
+        }
+        if (method_exists($this->interna, 'agregarFilas')) {
+            $this->interna->agregarFilas($tab, $filas);
+            $this->purgar();
+            return;
+        }
+        foreach ($filas as $fila) {
+            $this->agregarFila($tab, $fila);
+        }
+    }
+
+    /**
+     * Actualiza varias filas de una vez (un solo pedido) y purga la caché.
+     *
+     * @param array<int, array{indice:int, fila:string[]}> $cambios
+     */
+    public function actualizarFilas(string $tab, array $cambios): void
+    {
+        if (!$cambios) {
+            return;
+        }
+        if (method_exists($this->interna, 'actualizarFilas')) {
+            $this->interna->actualizarFilas($tab, $cambios);
+            $this->purgar();
+            return;
+        }
+        foreach ($cambios as $cambio) {
+            $this->actualizarFila($tab, (int)$cambio['indice'], $cambio['fila']);
+        }
+    }
+
     /** @param string[] $fila */
     public function agregarFila(string $tab, array $fila): void
     {

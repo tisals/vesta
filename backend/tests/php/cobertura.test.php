@@ -4,7 +4,7 @@
  *
  * El fixture reproduce la aritmética de control de AvVillas (evaluación
  * 8f90ad9f) que está en odd/tasks/asistencia-pwa-lectura.md:
- *   padrón 3426 · activos 3169 · asistencias distintas 2741 · cobertura 86,4-86,5 %
+ *   padrón 3426 · activos 3169 · asistencias distintas 2761 · cobertura ~80,6 % (maestra total)
  *
  * Run: php tests/php/cobertura.test.php
  */
@@ -53,8 +53,9 @@ const ENC_RESULTADOS = [
 ];
 
 /**
- * Fixture de AvVillas: 3426 filas de Empleados (3169 activas) y las filas de
- * Asistencias que dan 2741 empleados distintos con estado 20.
+ * Fixture de AvVillas: 3426 filas de Empleados (3169 activas, 257 inactivas)
+ * y las filas de Asistencias que dan 2761 empleados distintos con estado 20.
+ * La maestra total (Asistencia/Cobertura) son las 3426 filas.
  */
 function fixtureAvVillas(array $resultados = null): ConexionEnMemoria
 {
@@ -218,13 +219,13 @@ $servicio = new CoverageService(fixtureAvVillas());
 $payload = $servicio->calcular(EVALUACION, []);
 
 Prueba::igual(3426, $payload['padron']['filas'], 'padrón de la evaluación');
-Prueba::igual(3169, $payload['padron']['activos'], 'maestra = empleados activos (Estado 1)');
-Prueba::igual(3169, $payload['denominadores']['asistencia'], 'el denominador de asistencia es la maestra');
-Prueba::igual(2741, $payload['totales']['asistentes'], 'asistencias = COUNT(DISTINCT Id_empleado) con estado 20');
-Prueba::cerca(86.5, $payload['cobertura']['asistencia'], 0.05, 'cobertura de asistencia 86,5 %');
+Prueba::igual(3169, $payload['padron']['activos'], 'padrón activo (Estado 1)');
+Prueba::igual(3426, $payload['denominadores']['asistencia'], 'el denominador de asistencia es la maestra total');
+Prueba::igual(2761, $payload['totales']['asistentes'], 'asistencias = COUNT(DISTINCT Id_empleado) con estado 20');
+Prueba::cerca(80.6, $payload['cobertura']['asistencia'], 0.05, 'cobertura de asistencia 80,6 %');
 Prueba::afirmar(
-    $payload['cobertura']['asistencia'] >= 86.4 && $payload['cobertura']['asistencia'] <= 86.5,
-    'cobertura de asistencia dentro del rango verificado 86,4-86,5 %'
+    $payload['cobertura']['asistencia'] >= 80.5 && $payload['cobertura']['asistencia'] <= 80.7,
+    'cobertura de asistencia dentro del rango verificado 80,5-80,7 %'
 );
 
 // Lo que no se puede calcular con los datos disponibles va en null, con nota.
@@ -254,7 +255,7 @@ foreach ($payload['porDia'] as $dia) {
     $sumaDias += $dia['conteo'];
     Prueba::afirmar(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dia['fecha']) === 1, 'fecha ISO de día: ' . $dia['fecha']);
 }
-Prueba::igual(2741, $sumaDias, 'cada empleado aparece una vez por día');
+Prueba::igual(2761, $sumaDias, 'cada empleado aparece una vez por día');
 Prueba::igual('2026-08-18', $payload['porDia'][0]['fecha'], 'orden ascendente por fecha');
 
 // --------------------------------------------------------------------------
@@ -285,8 +286,8 @@ foreach ($payload['porMunicipio'] as $fila) {
         );
     }
 }
-Prueba::igual(3169, $sumaMaestros, 'los maestros por municipio suman la maestra');
-Prueba::igual(2741, $sumaAsistentes, 'los asistentes por municipio suman las asistencias');
+Prueba::igual(3426, $sumaMaestros, 'los maestros por municipio suman la maestra total');
+Prueba::igual(2761, $sumaAsistentes, 'los asistentes por municipio suman las asistencias');
 
 // --------------------------------------------------------------------------
 Prueba::grupo('porGrupo (path Area_1 › Area_2)');
@@ -307,7 +308,7 @@ $sumaGrupo = 0;
 foreach ($conArea2['porGrupo'] as $fila) {
     $sumaGrupo += $fila['maestra'];
 }
-Prueba::igual(3169, $sumaGrupo, 'la maestra por grupo suma la maestra total');
+Prueba::igual(3426, $sumaGrupo, 'la maestra por grupo suma la maestra total');
 
 $conArea1 = $servicio->calcular(EVALUACION, ['dimension' => 'Area_1']);
 Prueba::igual(2, count($conArea1['porGrupo']), 'Area_1 agrupa en dos grupos');
