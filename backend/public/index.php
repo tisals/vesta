@@ -435,7 +435,17 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
 /** Identidad de la sesión actual (o 401 con la URL de reingreso). */
 $router->get('/api/me', function () use ($json): void {
     if (!App\SsoAuth::estaHabilitado()) {
-        $json(['ok' => true, 'sso' => false, 'identidad' => null]);
+        $json([
+            'ok' => true,
+            'sso' => false,
+            'identidad' => null,
+            'roles' => [
+                'esAdmin' => true,
+                'esCliente' => false,
+                'rolConocido' => true,
+                'puedeVerAplicacion' => true,
+            ],
+        ]);
         return;
     }
     $identidad = App\SsoAuth::identidad();
@@ -450,11 +460,24 @@ $router->get('/api/me', function () use ($json): void {
         ], 401);
         return;
     }
+    /*
+     * Los roles viaja resueltos por el servidor: el front no vuelve a
+     * adivinar si el usuario es cliente o admin (esa duplicación fue la que
+     * dejó el menú de Aplicación a la vista de todo el mundo).
+     */
+    $roles = App\Roles::desdeIdentidad($identidad, true);
     $json([
         'ok' => true,
         'sso' => true,
         'identidad' => $identidad,
         'alcance' => App\SsoAuth::alcance(),
+        'roles' => [
+            'esAdmin' => $roles['esAdmin'],
+            'esLider' => $roles['esLider'],
+            'esCliente' => $roles['esCliente'],
+            'rolConocido' => $roles['rolConocido'],
+            'puedeVerAplicacion' => $roles['puedeVerAplicacion'],
+        ],
     ]);
 });
 

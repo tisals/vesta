@@ -298,6 +298,19 @@ $malo = $brokerMalo->login('ana@tecnoinnsoft.dev', 'la-clave-mala');
 Prueba::afirmar(!$malo['ok'], 'una contrasena mala no entra');
 Prueba::afirmar($malo['challenge'] === false, 'y no pide codigo');
 
+/* El limite de envios: no se mando ningun codigo, hay que esperar. */
+$brokerLimite = new SsoBroker('https://mercurio.test/', 'asistencia', null, httpFalso([
+    '/auth/login' => [429, (string)json_encode([
+        'success' => false,
+        'error' => 'two_factor_rate_limited',
+        'message' => 'Demasiados envios de codigo. Intenta en unos minutos.',
+    ])],
+]));
+$limite = $brokerLimite->login('ana@tecnoinnsoft.dev', 'la-clave');
+Prueba::afirmar(!$limite['ok'], 'con el limite no hay sesion');
+Prueba::afirmar($limite['challenge'] === false, 'y NO pide un codigo que no se mando');
+Prueba::afirmar(str_contains((string)$limite['error'], 'Demasiados'), 'avisa que hay que esperar');
+
 /* La pantalla del codigo. */
 $htmlCodigo = \App\SsoLoginPage::render('Se envio un codigo', '/pwa/', true, 'ana@tecnoinnsoft.dev');
 Prueba::afirmar(str_contains($htmlCodigo, 'name="code"'), 'pide el codigo');

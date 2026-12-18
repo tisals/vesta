@@ -146,6 +146,17 @@ final class SsoBroker
          * incorrecta, es un paso mas del login.
          */
         $errorBroker = is_array($datos) ? (string)($datos['error'] ?? '') : '';
+        if ($errorBroker === 'two_factor_rate_limited') {
+            // El limite de envios: NO se mando ningun codigo, hay que esperar.
+            $mensaje = is_array($datos) ? (string)($datos['message'] ?? '') : '';
+
+            return [
+                'ok' => false,
+                'token' => null,
+                'error' => $mensaje !== '' ? $mensaje : 'Demasiados envios de codigo. Intenta en unos minutos.',
+                'challenge' => false,
+            ];
+        }
         if ($errorBroker === 'two_factor_required') {
             $mensaje = is_array($datos) ? (string)($datos['message'] ?? '') : '';
 
