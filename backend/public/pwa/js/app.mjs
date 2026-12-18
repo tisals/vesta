@@ -307,13 +307,14 @@ export function fechaCorta(iso) {
 /**
  * Visibilidad del menú y roles a partir de la respuesta de /api/me.
  *
- * `/api/me` devuelve la identidad ANIDADA:
+ * `/api/me` devuelve la identidad ANIDADA y los roles YA RESUELTOS:
  *   { sso, identidad: { usuario: { email, rol_id, rol_nombre }, tenants, permisos },
- *     alcance: { nits, sin_cliente, sin_crm, error } }
- * El rol puede llegar null si el CRM no lo resolvió. En ese caso el menú de
- * Aplicación se MUESTRA igual (degradar, no ocultar): la autorización real la
- * hacen las rutas por dueño de la programación y alcance de cliente.
- * Solo el rol Cliente queda fuera del menú de Aplicación.
+ *     alcance: { nits, sin_cliente, sin_crm, error }, roles: {...} }
+ *
+ * Los roles del servidor mandan: el front NO vuelve a adivinar si el usuario
+ * es cliente o admin (repetir esa heurística fue lo que dejó el menú de
+ * Aplicación a la vista de todo el mundo). Si el servidor no manda `roles`
+ * (backend viejo en caché), el front falla cerrado: no muestra el menú.
  *
  * También acepta la forma plana antigua ({ correo, rol }) por compatibilidad.
  */
@@ -321,6 +322,7 @@ export function visibilidadRoles(me) {
   const m = me && typeof me === 'object' ? me : {};
   const id = m.identidad && typeof m.identidad === 'object' ? m.identidad : null;
   const alc = m.alcance && typeof m.alcance === 'object' ? m.alcance : {};
+  const servidor = m.roles && typeof m.roles === 'object' ? m.roles : null;
   const usuario = (id && id.usuario && typeof id.usuario === 'object' ? id.usuario : null)
     || (id && (id.correo || id.email || id.rol || id.role) ? id : {});
   const rolObj = usuario.rol && typeof usuario.rol === 'object' ? usuario.rol : null;
@@ -344,18 +346,35 @@ export function visibilidadRoles(me) {
   const permisos = Array.isArray(id?.permisos) ? id.permisos.map(String) : [];
 
   const local = m.sso === false;
-  const esAdmin = local
-    || rolId === 1
-    || rol.includes('admin')
-    || rol.startsWith('super')
-    || correo.startsWith('admin@')
-    || permisos.includes('*')
-    || !!(alc.esAdmin || alc.admin || alc.permitidos === null);
-  const esLider = esAdmin || rolId === 6 || rol.includes('lider');
+
+  /* Lo que dice el servidor manda; la heurística solo entra si no hay `roles`. */
+  const esAdmin = servidor && typeof servidor.esAdmin === 'boolean'
+    ? servidor.esAdmin
+    : (local
+      || rolId === 1
+      || rol.includes('admin')
+      || rol.startsWith('super')
+      || correo.startsWith('admin@')
+      || permisos.includes('*'));
+  const esCliente = servidor && typeof servidor.esCliente === 'boolean'
+    ? servidor.esCliente
+    : (!esAdmin && (rolId === 5 || rol.includes('cliente')));
+  const esLider = servidor && typeof servidor.esLider === 'boolean'
+    ? servidor.esLider
+    : (esAdmin || rolId === 6 || rol.includes('lider'));
   const esPsicologo = esLider || rolId === 7 || rol.includes('psicolog');
-  const esCliente = !esAdmin && (rolId === 5 || rol.includes('cliente'));
-  const rolConocido = rolId > 0 || rol !== '';
-  const puedeVerAplicacion = !esCliente;
+  const rolConocido = servidor && typeof servidor.rolConocido === 'boolean'
+    ? servidor.rolConocido
+    : (rolId > 0 || rol !== '');
+
+  /*
+   * El menú de Aplicación (la fase de campo) solo se muestra si el servidor
+   * lo autoriza. Sin esa respuesta: fail-closed (no se muestra). En local,
+   * sin SSO, se muestra para poder trabajar.
+   */
+  const puedeVerAplicacion = servidor
+    ? (typeof servidor.puedeVerAplicacion === 'boolean' ? servidor.puedeVerAplicacion : false)
+    : local;
 
   return {
     correo,
@@ -2188,6 +2207,10 @@ function iniciar() {
     });
     for (const el of document.querySelectorAll('[data-grupo="asistencia"], .nav-raiz-btn[data-modulo="asistencia"]')) {
       el.hidden = !mostrarAsistencia;
+    }
+    // Administración (Sincronizar): solo para admin.
+    for (const el of document.querySelectorAll('[data-grupo="admin"], .nav-raiz-btn[data-modulo="admin"]')) {
+      el.hidden = !esAdmin;
     }
     // Las pestañas de admin (p.ej. Sincronizar) se ocultan para todos los
     // demás: son de a uno, pero la lista es la que manda.

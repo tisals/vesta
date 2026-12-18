@@ -87,7 +87,10 @@ Prueba::igual(7, $ana['rolId'], 'rol_id sale de usuario.rol_id');
 Prueba::afirmar($ana['esPsicologo'], 'rol_id 7 es psicóloga');
 Prueba::afirmar(!$ana['esAdmin'], 'psicóloga no es admin');
 Prueba::afirmar(!$ana['esLider'], 'psicóloga no es líder');
-Prueba::afirmar($ana['puedeVerAplicacion'], 'psicóloga ve Aplicación');
+Prueba::afirmar(
+    !$ana['puedeVerAplicacion'],
+    'psicóloga NO ve Aplicación mientras el CRM no sea confiable (fail-closed)'
+);
 
 $admin = Roles::desdeIdentidad([
     'usuario' => ['id' => 1, 'email' => 'persona@ejemplo.com', 'rol_id' => 1],
@@ -120,8 +123,46 @@ $nulo = Roles::desdeIdentidad([
 ], true);
 Prueba::afirmar(!$nulo['rolConocido'], 'rol null y sin nombre: rol desconocido');
 Prueba::afirmar(!$nulo['esAdmin'] && !$nulo['esCliente'], 'rol desconocido no es admin ni cliente');
-Prueba::afirmar($nulo['puedeVerAplicacion'], 'rol desconocido muestra Aplicación (degrada, no oculta)');
+Prueba::afirmar(
+    !$nulo['puedeVerAplicacion'],
+    'rol desconocido NO ve Aplicación: con el CRM a medias no se sabe si es cliente'
+);
 Prueba::igual('x@ejemplo.com', $nulo['email'], 'el email sigue saliendo aunque el rol sea null');
+
+/*
+ * Cuando el CRM esté listo (roles confiables), la regla es la de siempre:
+ * rol conocido y no cliente. Se prueba con el override para no depender de
+ * una constante que todavía vale false.
+ */
+$psicologaConfiable = Roles::desdeIdentidad([
+    'usuario' => ['id' => 2, 'email' => 'ana@ejemplo.com', 'rol_id' => 7],
+    'tenants' => [],
+    'permisos' => [],
+], true, true);
+Prueba::afirmar(
+    $psicologaConfiable['puedeVerAplicacion'],
+    'con el CRM confiable, la psicóloga ve Aplicación'
+);
+
+$clienteConfiable = Roles::desdeIdentidad([
+    'usuario' => ['id' => 4, 'email' => 'cliente@empresa.com', 'rol_id' => 5, 'rol_nombre' => 'Cliente'],
+    'tenants' => [],
+    'permisos' => [],
+], true, true);
+Prueba::afirmar(
+    !$clienteConfiable['puedeVerAplicacion'],
+    'con el CRM confiable, el cliente sigue sin ver Aplicación'
+);
+
+$nuloConfiable = Roles::desdeIdentidad([
+    'usuario' => ['id' => 5, 'email' => 'x@ejemplo.com', 'rol_id' => null],
+    'tenants' => [],
+    'permisos' => [],
+], true, true);
+Prueba::afirmar(
+    !$nuloConfiable['puedeVerAplicacion'],
+    'con el CRM confiable, un rol que sigue en null tampoco ve Aplicación'
+);
 
 $rolString = Roles::desdeIdentidad([
     'usuario' => ['id' => 6, 'email' => 'otro@ejemplo.com', 'rol' => 'superadmin'],

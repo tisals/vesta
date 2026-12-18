@@ -288,7 +288,7 @@ test('sin clientes asignados la app lo dice, en vez de mostrar tablas vacías', 
   );
 });
 
-test('la identidad anidada de /api/me resuelve roles y muestra el menú de Aplicación', () => {
+test('los roles resueltos por el servidor mandan sobre la identidad cruda', () => {
   const base = {
     sso: true,
     identidad: {
@@ -297,6 +297,13 @@ test('la identidad anidada de /api/me resuelve roles y muestra el menú de Aplic
       permisos: [],
     },
     alcance: { nits: ['900'], sin_cliente: [], sin_crm: [], error: null },
+    roles: {
+      esAdmin: false,
+      esLider: false,
+      esCliente: false,
+      rolConocido: true,
+      puedeVerAplicacion: true,
+    },
   };
   const psicologa = visibilidadRoles(base);
   assert.equal(psicologa.correo, 'ana@ejemplo.com');
@@ -304,11 +311,30 @@ test('la identidad anidada de /api/me resuelve roles y muestra el menú de Aplic
   assert.equal(psicologa.esPsicologo, true);
   assert.equal(psicologa.esAdmin, false);
   assert.equal(psicologa.esLider, false);
-  assert.equal(psicologa.mostrarAsistencia, true);
+  assert.equal(psicologa.mostrarAsistencia, true, 'el servidor habilitó el menú: el front obedece');
   assert.equal(psicologa.sesion, true);
+
+  /* Si el servidor dice que NO, el front no lo muestra: no se vuelve a
+     adivinar en el navegador. */
+  const sinPermiso = visibilidadRoles({ ...base, roles: { ...base.roles, puedeVerAplicacion: false } });
+  assert.equal(sinPermiso.mostrarAsistencia, false);
 });
 
-test('un rol null del CRM no esconde el menú de Aplicación', () => {
+test('sin los roles del servidor el front falla cerrado (no muestra Aplicación)', () => {
+  const sinRoles = visibilidadRoles({
+    sso: true,
+    identidad: {
+      usuario: { id: 2, email: 'ana@ejemplo.com', rol_id: 7, rol_nombre: 'Psicólogo' },
+      tenants: [],
+      permisos: [],
+    },
+    alcance: { nits: ['900'] },
+  });
+  assert.equal(sinRoles.mostrarAsistencia, false, 'sin respuesta del servidor, no se muestra');
+  assert.equal(sinRoles.esAdmin, false);
+});
+
+test('un rol null del CRM no ve el menú de Aplicación', () => {
   const nulo = visibilidadRoles({
     sso: true,
     identidad: {
@@ -317,11 +343,18 @@ test('un rol null del CRM no esconde el menú de Aplicación', () => {
       permisos: [],
     },
     alcance: { nits: ['900'], sin_cliente: [], sin_crm: [], error: null },
+    roles: {
+      esAdmin: false,
+      esLider: false,
+      esCliente: false,
+      rolConocido: false,
+      puedeVerAplicacion: false,
+    },
   });
   assert.equal(nulo.rolConocido, false);
   assert.equal(nulo.esAdmin, false);
   assert.equal(nulo.esCliente, false);
-  assert.equal(nulo.mostrarAsistencia, true, 'rol desconocido degrada mostrando Aplicación');
+  assert.equal(nulo.mostrarAsistencia, false, 'rol desconocido: fail-closed, no se muestra');
   assert.equal(nulo.correo, 'x@ejemplo.com');
 });
 
@@ -333,6 +366,7 @@ test('el rol Cliente no ve el menú de Aplicación; admin y líder sí son admin
       permisos: [],
     },
     alcance: { nits: ['900'] },
+    roles: { esAdmin: false, esLider: false, esCliente: true, rolConocido: true, puedeVerAplicacion: false },
   });
   assert.equal(cliente.esCliente, true);
   assert.equal(cliente.mostrarAsistencia, false);
@@ -344,6 +378,7 @@ test('el rol Cliente no ve el menú de Aplicación; admin y líder sí son admin
       permisos: [],
     },
     alcance: { nits: ['900'] },
+    roles: { esAdmin: true, esLider: true, esCliente: false, rolConocido: true, puedeVerAplicacion: true },
   });
   assert.equal(admin.esAdmin, true);
   assert.equal(admin.esLider, true);

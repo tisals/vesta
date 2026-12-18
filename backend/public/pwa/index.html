@@ -42,6 +42,7 @@
     <button class="nav-raiz-btn" type="button" data-modulo="dashboard">Dashboard</button>
     <button class="nav-raiz-btn" type="button" data-modulo="asistencia">Aplicación</button>
     <button class="nav-raiz-btn" type="button" data-modulo="seguridad">Seguridad</button>
+    <button class="nav-raiz-btn" type="button" data-modulo="admin" data-admin="true" hidden>Admin</button>
   </div>
   <div class="shell nav-modulos" id="nav-modulos">
     <button class="nav-volver-btn" id="btn-nav-volver" type="button">← Volver</button>
@@ -55,7 +56,10 @@
       <span class="nav-grupo-titulo">Aplicación</span>
       <button class="tab" role="tab" id="tab-evaluaciones" aria-controls="panel-evaluaciones" aria-selected="false" data-tab="evaluaciones">Evaluaciones</button>
       <button class="tab" role="tab" id="tab-asistencia" aria-controls="panel-asistencia" aria-selected="false" data-tab="asistencia">Mis programaciones</button>
-      <button class="tab" role="tab" id="tab-sincronizar" aria-controls="panel-sincronizar" aria-selected="false" data-tab="sincronizar" data-admin="true" hidden>Sincronizar</button>
+    </div>
+    <div class="nav-grupo" data-grupo="admin" data-admin="true" hidden>
+      <span class="nav-grupo-titulo">Administración</span>
+      <button class="tab" role="tab" id="tab-sincronizar" aria-controls="panel-sincronizar" aria-selected="false" data-tab="sincronizar">Sincronizar</button>
     </div>
     <div class="nav-grupo" data-grupo="seguridad">
       <span class="nav-grupo-titulo">Seguridad</span>
