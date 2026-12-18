@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cobertura BRP — lectura</title>
+<title>Vesta - Gestión BRP</title>
 
 <meta name="theme-color" content="#004843">
 <meta name="description" content="Cobertura, resultados y mapa de riesgo del BRP. Solo lectura.">
@@ -13,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Cobertura BRP">
+<meta name="apple-mobile-web-app-title" content="Vesta - Gestión BRP">
 
 <link rel="icon" type="image/png" sizes="192x192" href="./iconos/icon-192.png">
 <link rel="stylesheet" href="./css/estilos.css">
@@ -23,10 +23,10 @@
 <header class="app-header">
   <div class="shell">
     <div>
-      <h1>Cobertura BRP</h1>
+      <h1>Vesta - Gestión BRP</h1>
     </div>
     <div class="header-meta">
-      <span class="insignia" id="insignia-fuente" hidden></span>
+      <button class="insignia" id="btn-tema" type="button" title="Cambiar tema claro/oscuro">🌙 Oscuro</button>
       <span class="insignia" id="insignia-corte" hidden></span>
       <span class="insignia" id="insignia-tabulacion" hidden></span>
       <span class="usuario" id="usuario-correo" hidden></span>
@@ -36,11 +36,43 @@
   </div>
 </header>
 
+<div class="app-layout">
 <nav class="tabs" role="tablist" aria-label="Secciones">
-  <div class="shell">
-    <button class="tab" role="tab" id="tab-cobertura" aria-controls="panel-cobertura" aria-selected="true" data-tab="cobertura">Cobertura</button>
-    <button class="tab" role="tab" id="tab-resultados" aria-controls="panel-resultados" aria-selected="false" data-tab="resultados">Resultados</button>
-    <button class="tab" role="tab" id="tab-pruebas" aria-controls="panel-pruebas" aria-selected="false" data-tab="pruebas">Pruebas adicionales</button>
+  <div class="nav-movil-raiz" id="nav-movil-raiz">
+    <button class="nav-raiz-btn" type="button" data-modulo="dashboard">Dashboard</button>
+    <button class="nav-raiz-btn" type="button" data-modulo="asistencia" hidden>Aplicación</button>
+    <button class="nav-raiz-btn" type="button" data-modulo="seguridad">Seguridad</button>
+    <button class="nav-raiz-btn" type="button" data-modulo="admin" data-admin="true" hidden>Admin</button>
+  </div>
+  <div class="shell nav-modulos" id="nav-modulos">
+    <button class="nav-volver-btn" id="btn-nav-volver" type="button">← Volver</button>
+    <div class="nav-grupo" data-grupo="dashboard">
+      <span class="nav-grupo-titulo">Dashboard</span>
+      <button class="tab" role="tab" id="tab-cobertura" aria-controls="panel-cobertura" aria-selected="true" data-tab="cobertura">Asistencia</button>
+      <button class="tab" role="tab" id="tab-resultados" aria-controls="panel-resultados" aria-selected="false" data-tab="resultados">Resultados</button>
+      <button class="tab" role="tab" id="tab-pruebas" aria-controls="panel-pruebas" aria-selected="false" data-tab="pruebas">Pruebas adicionales</button>
+    </div>
+    <!--
+      El grupo "Aplicación" se sirve OCULTO: el JS solo lo muestra si el
+      servidor dice que corresponde (L37, fail-closed). Así no hay destello
+      del menú de campo mientras se resuelve la identidad.
+    -->
+    <div class="nav-grupo" data-grupo="asistencia" hidden>
+      <span class="nav-grupo-titulo">Aplicación</span>
+      <button class="tab" role="tab" id="tab-evaluaciones" aria-controls="panel-evaluaciones" aria-selected="false" data-tab="evaluaciones">Evaluaciones</button>
+      <button class="tab" role="tab" id="tab-asistencia" aria-controls="panel-asistencia" aria-selected="false" data-tab="asistencia">Mis programaciones</button>
+    </div>
+    <div class="nav-grupo" data-grupo="admin" data-admin="true" hidden>
+      <span class="nav-grupo-titulo">Administración</span>
+      <button class="tab" role="tab" id="tab-sincronizar" aria-controls="panel-sincronizar" aria-selected="false" data-tab="sincronizar">Sincronizar</button>
+    </div>
+    <div class="nav-grupo" data-grupo="seguridad">
+      <span class="nav-grupo-titulo">Seguridad</span>
+      <button class="tab" id="btn-seguridad-login" type="button">Iniciar sesión</button>
+      <button class="tab" id="btn-seguridad-logout" type="button" hidden>Cerrar sesión</button>
+      <button class="tab" id="link-appsheet-movil" type="button" hidden>AppSheet móvil</button>
+      <button class="tab" id="link-appsheet-web" type="button" hidden>AppSheet navegador</button>
+    </div>
   </div>
 </nav>
 
@@ -106,7 +138,7 @@
       <div class="cob-kpis">
         <div class="cob-kpis-top">
           <div class="tarjeta">
-            <p class="rotulo">Maestra activos</p>
+            <p class="rotulo">Maestra total</p>
             <p class="valor" id="kpi-maestra">—</p>
             <p class="detalle" id="kpi-maestra-detalle">—</p>
           </div>
@@ -247,6 +279,82 @@
 
   </section>
 
+  <!-- --------------------------------------------------------- Evaluaciones -->
+  <section class="panel" id="panel-evaluaciones" role="tabpanel" aria-labelledby="tab-evaluaciones">
+    <div class="bloque">
+      <div class="mapa-cabecera">
+        <h2>Evaluaciones</h2>
+      </div>
+      <div id="lista-evaluaciones-cards" class="cards-lista"></div>
+    </div>
+  </section>
+
+  <!-- ----------------------------------------------------------- Asistencia -->
+  <section class="panel" id="panel-asistencia" role="tabpanel" aria-labelledby="tab-asistencia">
+    <div id="aviso-asistencia" class="estado" hidden></div>
+
+    <div class="bloque" id="bloque-programaciones">
+      <div class="mapa-cabecera">
+        <h2>Mis programaciones</h2>
+        <button class="boton secundario" id="btn-prog-refrescar" type="button">Actualizar</button>
+      </div>
+      <div id="prog-eval-resumen" class="prog-eval-resumen" hidden></div>
+      <div id="lista-programaciones-cards" class="cards-lista"></div>
+    </div>
+
+    <div class="bloque" id="bloque-sesion" hidden>
+      <div class="sesion-hero">
+        <p class="sesion-fecha" id="sesion-fecha"></p>
+        <h2 class="sesion-psicologo" id="sesion-titulo">Sesión</h2>
+        <p class="sesion-sede" id="sesion-sede"></p>
+      </div>
+      <div class="sesion-meta" id="sesion-subtitulo"></div>
+      <button class="fab-cerrar-sesion" id="btn-sesion-cerrar" type="button" title="Cerrar sesión" aria-label="Cerrar sesión">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      </button>
+
+      <div class="param-panel" id="sesion-buscador-wrap">
+        <div class="param-grid">
+          <div class="campo">
+            <label for="f-emp-buscar">Asignar participante (nombre, cargo o cédula)</label>
+            <input id="f-emp-buscar" type="text" placeholder="Escribe para buscar…" autocomplete="off">
+          </div>
+          <div class="campo cob-accion-celda">
+            <button class="boton" id="btn-emp-buscar" type="button">Buscar</button>
+          </div>
+          <div class="campo cob-accion-celda">
+            <button class="boton secundario" id="btn-emp-nuevo-toggle" type="button">+ Nuevo</button>
+          </div>
+        </div>
+        <div id="emp-nuevo-form" class="param-grid" hidden>
+          <div class="campo">
+            <label for="n-emp-cedula">Cédula</label>
+            <input id="n-emp-cedula" type="text" autocomplete="off">
+          </div>
+          <div class="campo">
+            <label for="n-emp-nombre">Nombre completo</label>
+            <input id="n-emp-nombre" type="text" autocomplete="off">
+          </div>
+          <div class="campo">
+            <label for="n-emp-cargo">Cargo</label>
+            <input id="n-emp-cargo" type="text" autocomplete="off">
+          </div>
+          <div class="campo">
+            <label for="n-emp-forma">Forma</label>
+            <select id="n-emp-forma"><option value="A">A</option><option value="B">B</option></select>
+          </div>
+          <div class="campo cob-accion-celda">
+            <button class="boton" id="btn-emp-crear" type="button">Crear y asignar</button>
+          </div>
+        </div>
+        <div id="emp-resultados" class="emp-resultados"></div>
+      </div>
+
+      <h3>Participantes registrados (<span id="sesion-conteo">0</span>)</h3>
+      <div id="lista-participantes-cards" class="cards-lista"></div>
+    </div>
+  </section>
+
   <!-- ------------------------------------------------- Pruebas adicionales -->
   <section class="panel" id="panel-pruebas" role="tabpanel" aria-labelledby="tab-pruebas">
     <div class="pendiente">
@@ -255,13 +363,59 @@
     </div>
   </section>
 
+  <!-- ---------------------------------------------------- Sincronizar (admin) -->
+  <section class="panel" id="panel-sincronizar" role="tabpanel" aria-labelledby="tab-sincronizar">
+    <div id="aviso-sincronizar" class="estado" hidden></div>
+
+    <div class="bloque">
+      <div class="mapa-cabecera">
+        <h2>Sincronizar contra tabulación</h2>
+      </div>
+      <p class="ayuda">
+        Cruza la tabulación publicada contra <strong>Empleados</strong> y <strong>Asistencias</strong>:
+        escribe la fecha de evaluación, deja inactivos a los retirados y registra las asistencias que faltan.
+        El cruce es contra <strong>una evaluación</strong>: la de la programación destino.
+      </p>
+
+      <div class="param-panel">
+        <div class="param-grid">
+          <div class="campo">
+            <label for="f-sync-sheet-id">ID de la hoja de tabulación</label>
+            <input id="f-sync-sheet-id" type="text" autocomplete="off" placeholder="ID largo de la hoja de Google Sheets">
+          </div>
+          <div class="campo">
+            <label for="f-sync-gid">GID de la pestaña (opcional)</label>
+            <input id="f-sync-gid" type="text" autocomplete="off" placeholder="Solo si la hoja tiene varias pestañas">
+          </div>
+          <div class="campo">
+            <label for="f-sync-programacion">Programación destino</label>
+            <select id="f-sync-programacion">
+              <option value="">Cargando programaciones…</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="acciones-filtro">
+        <button class="boton secundario" id="btn-sync-dryrun" type="button">Previsualizar</button>
+        <button class="boton" id="btn-sync-ejecutar" type="button" disabled>Ejecutar</button>
+      </div>
+      <p class="ayuda">
+        <strong>Previsualizar</strong> no escribe nada: muestra qué se cambiaría.
+        <strong>Ejecutar</strong> aplica el cruce y purga la caché (queda disponible después de una vista previa).
+      </p>
+
+      <div id="sync-resultado" class="sync-resultado" hidden></div>
+    </div>
+  </section>
+
 </main>
+</div>
 
 <footer class="pie">
   <div class="shell">
-    <span>Cobertura BRP · lectura</span>
+    <span>Vesta - Gestión BRP · Hecho por Tecnoinnsoft · Todos los derechos reservados · <span id="pie-version">v1.2.0</span></span>
     <span id="pie-fuente"></span>
-    <span id="pie-actualizado"></span>
   </div>
 </footer>
 

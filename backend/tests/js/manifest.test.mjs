@@ -73,3 +73,22 @@ test('el bundle no depende de rutas absolutas ni de un CDN', () => {
   assert.ok(!/href="\/[^"]*"/.test(html), 'hay un href absoluto a la raíz del sitio');
   assert.ok(!/https?:\/\/(?!tecnoinnsoft\.com)/.test(html.replace(/<!--[\s\S]*?-->/g, '')), 'hay un recurso externo');
 });
+
+test('el grupo Aplicación se sirve oculto (fail-closed) y Administración también', () => {
+  const html = readFileSync(join(raiz, 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /<div class="nav-grupo" data-grupo="asistencia" hidden>/,
+    'el grupo Aplicación se sirve oculto: el JS solo lo muestra si el servidor lo autoriza',
+  );
+  assert.match(
+    html,
+    /<div class="nav-grupo" data-grupo="admin"[^>]*hidden>/,
+    'el grupo Administración se sirve oculto (solo admin)',
+  );
+  assert.match(
+    html,
+    /data-modulo="asistencia" hidden/,
+    'el botón Aplicación del menú móvil también se sirve oculto',
+  );
+});

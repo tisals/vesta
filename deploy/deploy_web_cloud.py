@@ -190,6 +190,10 @@ def main():
         # el MIME de .mjs, que hacia que la PWA no arrancara en el navegador).
         sftp_put(client, os.path.join(HERE, "runtime", ".htaccess"), "%s/.htaccess" % app_home)
         sftp_put(client, os.path.join(HERE, "public", ".htaccess"), "%s/public/.htaccess" % app_home)
+        # composer.json va al server: /api/salud saca de ahi la version que
+        # muestra el pie de la PWA. Sin esto, el deploy deja la version vieja.
+        sftp_put(client, os.path.join(REPO, "backend", "composer.json"),
+                 "%s/composer.json" % app_home)
         # El codigo de la app va desde el repo (el bundle es una copia): asi el
         # server nunca queda con una version vieja del front controller.
         sftp_put(client, os.path.join(REPO, "backend", "public", "index.php"),

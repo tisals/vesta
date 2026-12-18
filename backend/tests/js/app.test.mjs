@@ -28,6 +28,9 @@ import {
   debePurgar,
   etiquetaCiudad,
   fechaCorta,
+  visibilidadRoles,
+  validarSincronizacion,
+  formatearResumenSincronizacion,
 } from '../../public/pwa/js/app.mjs';
 
 const HREF = 'https://brp.deseguridad.net/';
@@ -283,4 +286,193 @@ test('sin clientes asignados la app lo dice, en vez de mostrar tablas vacías', 
     String(avisoDeAlcance({ nits: [], sin_cliente: [], sin_crm: [], error: 'el CRM no respondió' })),
     /No se pudo resolver tu alcance/,
   );
+});
+
+test('los roles resueltos por el servidor mandan sobre la identidad cruda', () => {
+  const base = {
+    sso: true,
+    identidad: {
+      usuario: { id: 2, email: 'ana@ejemplo.com', nombre: 'Ana', rol_id: 7, rol_nombre: 'Psicólogo' },
+      tenants: [],
+      permisos: [],
+    },
+    alcance: { nits: ['900'], sin_cliente: [], sin_crm: [], error: null },
+    roles: {
+      esAdmin: false,
+      esLider: false,
+      esCliente: false,
+      rolConocido: true,
+      puedeVerAplicacion: true,
+    },
+  };
+  const psicologa = visibilidadRoles(base);
+  assert.equal(psicologa.correo, 'ana@ejemplo.com');
+  assert.equal(psicologa.rolId, 7);
+  assert.equal(psicologa.esPsicologo, true);
+  assert.equal(psicologa.esAdmin, false);
+  assert.equal(psicologa.esLider, false);
+  assert.equal(psicologa.mostrarAsistencia, true, 'el servidor habilitó el menú: el front obedece');
+  assert.equal(psicologa.sesion, true);
+
+  /* Si el servidor dice que NO, el front no lo muestra: no se vuelve a
+     adivinar en el navegador. */
+  const sinPermiso = visibilidadRoles({ ...base, roles: { ...base.roles, puedeVerAplicacion: false } });
+  assert.equal(sinPermiso.mostrarAsistencia, false);
+});
+
+test('sin los roles del servidor el front falla cerrado (no muestra Aplicación)', () => {
+  const sinRoles = visibilidadRoles({
+    sso: true,
+    identidad: {
+      usuario: { id: 2, email: 'ana@ejemplo.com', rol_id: 7, rol_nombre: 'Psicólogo' },
+      tenants: [],
+      permisos: [],
+    },
+    alcance: { nits: ['900'] },
+  });
+  assert.equal(sinRoles.mostrarAsistencia, false, 'sin respuesta del servidor, no se muestra');
+  assert.equal(sinRoles.esAdmin, false);
+});
+
+test('un rol null del CRM no ve el menú de Aplicación', () => {
+  const nulo = visibilidadRoles({
+    sso: true,
+    identidad: {
+      usuario: { id: 5, email: 'x@ejemplo.com', nombre: 'X', rol_id: null },
+      tenants: [],
+      permisos: [],
+    },
+    alcance: { nits: ['900'], sin_cliente: [], sin_crm: [], error: null },
+    roles: {
+      esAdmin: false,
+      esLider: false,
+      esCliente: false,
+      rolConocido: false,
+      puedeVerAplicacion: false,
+    },
+  });
+  assert.equal(nulo.rolConocido, false);
+  assert.equal(nulo.esAdmin, false);
+  assert.equal(nulo.esCliente, false);
+  assert.equal(nulo.mostrarAsistencia, false, 'rol desconocido: fail-closed, no se muestra');
+  assert.equal(nulo.correo, 'x@ejemplo.com');
+});
+
+test('el rol Cliente no ve el menú de Aplicación; admin y líder sí son admin/líder', () => {
+  const cliente = visibilidadRoles({
+    sso: true,
+    identidad: {
+      usuario: { id: 4, email: 'cliente@empresa.com', rol_id: 5, rol_nombre: 'Cliente' },
+      permisos: [],
+    },
+    alcance: { nits: ['900'] },
+    roles: { esAdmin: false, esLider: false, esCliente: true, rolConocido: true, puedeVerAplicacion: false },
+  });
+  assert.equal(cliente.esCliente, true);
+  assert.equal(cliente.mostrarAsistencia, false);
+
+  const admin = visibilidadRoles({
+    sso: true,
+    identidad: {
+      usuario: { id: 1, email: 'persona@ejemplo.com', rol_id: 1 },
+      permisos: [],
+    },
+    alcance: { nits: ['900'] },
+    roles: { esAdmin: true, esLider: true, esCliente: false, rolConocido: true, puedeVerAplicacion: true },
+  });
+  assert.equal(admin.esAdmin, true);
+  assert.equal(admin.esLider, true);
+  assert.equal(admin.mostrarAsistencia, true);
+
+  const lider = visibilidadRoles({
+    sso: true,
+    identidad: {
+      usuario: { id: 3, email: 'lider@ejemplo.com', rol_id: null, rol_nombre: 'Psicólogo líder' },
+      permisos: [],
+    },
+    alcance: { nits: ['900'] },
+  });
+  assert.equal(lider.esLider, true);
+  assert.equal(lider.esAdmin, false);
+
+  const comodin = visibilidadRoles({
+    sso: true,
+    identidad: {
+      usuario: { id: 8, email: 'perm@ejemplo.com', rol_id: null },
+      permisos: ['*'],
+    },
+    alcance: { nits: ['900'] },
+  });
+  assert.equal(comodin.esAdmin, true);
+});
+
+test('sin SSO (desarrollo local) el actor es admin y ve Aplicación', () => {
+  const local = visibilidadRoles({ ok: true, sso: false, identidad: null });
+  assert.equal(local.esAdmin, true);
+  assert.equal(local.esLider, true);
+  assert.equal(local.mostrarAsistencia, true);
+  assert.equal(local.sesion, false);
+});
+
+// ------------------------------------------------------------ sincronizar --
+test('la sincronización exige la hoja y la programación destino', () => {
+  assert.equal(
+    validarSincronizacion({ sheetId: '', programacionId: 'prog-1' }),
+    'Falta el ID de la hoja de tabulación.',
+  );
+  assert.equal(
+    validarSincronizacion({ sheetId: '   ', programacionId: 'prog-1' }),
+    'Falta el ID de la hoja de tabulación.',
+  );
+  assert.equal(
+    validarSincronizacion({ sheetId: 'hoja-1', programacionId: '' }),
+    'Elegí la programación destino.',
+  );
+  assert.equal(validarSincronizacion({ sheetId: 'hoja-1', programacionId: 'prog-1' }), null);
+  assert.equal(validarSincronizacion(null), 'Falta el ID de la hoja de tabulación.');
+});
+
+test('el resumen de la sincronización muestra los contadores y "Sin dato" si no vienen', () => {
+  const previo = formatearResumenSincronizacion({
+    ok: true,
+    dryRun: true,
+    tabulados: 3,
+    actualizadosEmp: 2,
+    fechaAsignada: 1,
+    inactivados: 1,
+    nuevasAsistencias: 2,
+    detalles: ['Empleado EV1-1 (CC 1001): fecha_evaluacion ← 15/01/2026'],
+  });
+  assert.equal(previo.titulo, 'Vista previa (no se escribió nada)');
+  assert.ok(previo.lineas.includes('Tabulados leídos: 3'));
+  assert.ok(previo.lineas.includes('Empleados a actualizar: 2'));
+  assert.ok(previo.lineas.includes('Fecha asignada: 1'));
+  assert.ok(previo.lineas.includes('Inactivos: 1'));
+  assert.ok(previo.lineas.includes('Asistencias nuevas: 2'));
+  assert.deepEqual(previo.detalles, ['Empleado EV1-1 (CC 1001): fecha_evaluacion ← 15/01/2026']);
+
+  const aplicado = formatearResumenSincronizacion({ ok: true, dryRun: false, actualizadosEmp: 0 });
+  assert.equal(aplicado.titulo, 'Sincronización aplicada');
+  assert.ok(
+    aplicado.lineas.includes('Tabulados leídos: Sin dato'),
+    'un contador que no vino NO se muestra como cero',
+  );
+  assert.deepEqual(aplicado.detalles, []);
+});
+
+test('faltantesDe devuelve null si falta un número', () => {
+  assert.equal(faltantesDe(100, null), null);
+  assert.equal(faltantesDe(null, 50), null);
+});
+
+test('claveCache incluye usuario y evaluación', () => {
+  assert.equal(claveCache('ana', 'eval1'), 'brp_cache_ana_eval1');
+  assert.notEqual(claveCache('ana', 'eval1'), claveCache('bob', 'eval1'));
+});
+
+test('debePurgar detecta cambio de usuario', () => {
+  assert.equal(debePurgar('ana', 'bob'), true);
+  assert.equal(debePurgar('ana', 'ana'), false);
+  assert.equal(debePurgar(null, 'ana'), false);
+  assert.equal(debePurgar('ana', null), true);
 });

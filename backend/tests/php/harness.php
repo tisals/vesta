@@ -103,12 +103,21 @@ final class Prueba
  */
 final class ConexionEnMemoria implements \App\ConnectionLayer
 {
-    /** @var array<string, array{encabezado: string[], filas: array<int, string[]>}> */
-    private array $tabs;
+    /**
+     * Las pestañas del fixture.
+     *
+     * Es pública a propósito: una prueba necesita poblar una pestaña DESPUÉS
+     * de crear la conexión (la tabulación, por ejemplo). Con la propiedad
+     * privada, `$con->tablas['x']['filas'] = [...]` fallaba en silencio y la
+     * prueba无从 a generar un no-op que después se.erraba al servicio.
+     *
+     * @var array<string, array{encabezado: string[], filas: array<int, string[]>}>
+     */
+    public array $tablas;
 
     public function __construct(array $tabs)
     {
-        $this->tabs = $tabs;
+        $this->tablas = $tabs;
     }
 
     public function nombre(): string
@@ -118,14 +127,52 @@ final class ConexionEnMemoria implements \App\ConnectionLayer
 
     public function tabs(): array
     {
-        return array_keys($this->tabs);
+        return array_keys($this->tablas);
     }
 
     public function leer(string $tab): array
     {
-        if (!isset($this->tabs[$tab])) {
+        if (!isset($this->tablas[$tab])) {
             throw new \RuntimeException("La pestaña '{$tab}' no existe. Disponibles: " . implode(', ', $this->tabs()));
         }
-        return $this->tabs[$tab];
+        return $this->tablas[$tab];
+    }
+
+    /** @param string[] $fila */
+    public function agregarFila(string $tab, array $fila): void
+    {
+        if (!isset($this->tablas[$tab])) {
+            throw new \RuntimeException("La pestaña '{$tab}' no existe.");
+        }
+        $this->tablas[$tab]['filas'][] = array_values($fila);
+    }
+
+    /** @param string[] $fila */
+    public function actualizarFila(string $tab, int $indiceFilaBase0, array $fila): void
+    {
+        if (!isset($this->tablas[$tab])) {
+            throw new \RuntimeException("La pestaña '{$tab}' no existe.");
+        }
+        $this->tablas[$tab]['filas'][$indiceFilaBase0] = array_values($fila);
+    }
+
+    /**
+     * Escritura por lotes (una sola llamada), como hace SheetAdapter.
+     *
+     * @param string[] $filas
+     */
+    public function agregarFilas(string $tab, array $filas): void
+    {
+        foreach ($filas as $fila) {
+            $this->agregarFila($tab, $fila);
+        }
+    }
+
+    /** @param array<int, array{indice:int, fila:string[]}> $cambios */
+    public function actualizarFilas(string $tab, array $cambios): void
+    {
+        foreach ($cambios as $cambio) {
+            $this->actualizarFila($tab, (int)$cambio['indice'], $cambio['fila']);
+        }
     }
 }

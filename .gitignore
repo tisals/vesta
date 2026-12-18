@@ -40,3 +40,8 @@ asistencia-review/
 
 # Los iconos de la PWA si van (el service worker los necesita).
 !backend/public/pwa/iconos/*.png
+# --- Scratch de las corridas (datos de empleados) ---------------------------------
+# cruzar_tabulacion.php deja aca el CSV de la tabulacion (nombre, cedula):
+# es scratch de una corrida, no va al repositorio.
+backend/storage/*.csv
+backend/storage/*.tmp

@@ -304,6 +304,136 @@ export function fechaCorta(iso) {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
+/**
+ * Visibilidad del menú y roles a partir de la respuesta de /api/me.
+ *
+ * `/api/me` devuelve la identidad ANIDADA y los roles YA RESUELTOS:
+ *   { sso, identidad: { usuario: { email, rol_id, rol_nombre }, tenants, permisos },
+ *     alcance: { nits, sin_cliente, sin_crm, error }, roles: {...} }
+ *
+ * Los roles del servidor mandan: el front NO vuelve a adivinar si el usuario
+ * es cliente o admin (repetir esa heurística fue lo que dejó el menú de
+ * Aplicación a la vista de todo el mundo). Si el servidor no manda `roles`
+ * (backend viejo en caché), el front falla cerrado: no muestra el menú.
+ *
+ * También acepta la forma plana antigua ({ correo, rol }) por compatibilidad.
+ */
+export function visibilidadRoles(me) {
+  const m = me && typeof me === 'object' ? me : {};
+  const id = m.identidad && typeof m.identidad === 'object' ? m.identidad : null;
+  const alc = m.alcance && typeof m.alcance === 'object' ? m.alcance : {};
+  const servidor = m.roles && typeof m.roles === 'object' ? m.roles : null;
+  const usuario = (id && id.usuario && typeof id.usuario === 'object' ? id.usuario : null)
+    || (id && (id.correo || id.email || id.rol || id.role) ? id : {});
+  const rolObj = usuario.rol && typeof usuario.rol === 'object' ? usuario.rol : null;
+
+  const norm = (valor) => String(valor ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const correo = String(usuario.correo || usuario.email || alc.correo || '').trim().toLowerCase();
+  const rolId = Number(usuario.rol_id ?? usuario.role_id ?? rolObj?.id ?? 0) || 0;
+  const rolNombre = String(
+    usuario.rol_nombre
+    ?? rolObj?.nombre
+    ?? rolObj?.name
+    ?? (typeof usuario.rol === 'string' ? usuario.rol : '')
+    ?? ''
+  ).trim();
+  const rol = norm(rolNombre);
+  const permisos = Array.isArray(id?.permisos) ? id.permisos.map(String) : [];
+
+  const local = m.sso === false;
+
+  /* Lo que dice el servidor manda; la heurística solo entra si no hay `roles`. */
+  const esAdmin = servidor && typeof servidor.esAdmin === 'boolean'
+    ? servidor.esAdmin
+    : (local
+      || rolId === 1
+      || rol.includes('admin')
+      || rol.startsWith('super')
+      || correo.startsWith('admin@')
+      || permisos.includes('*'));
+  const esCliente = servidor && typeof servidor.esCliente === 'boolean'
+    ? servidor.esCliente
+    : (!esAdmin && (rolId === 5 || rol.includes('cliente')));
+  const esLider = servidor && typeof servidor.esLider === 'boolean'
+    ? servidor.esLider
+    : (esAdmin || rolId === 6 || rol.includes('lider'));
+  const esPsicologo = esLider || rolId === 7 || rol.includes('psicolog');
+  const rolConocido = servidor && typeof servidor.rolConocido === 'boolean'
+    ? servidor.rolConocido
+    : (rolId > 0 || rol !== '');
+
+  /*
+   * El menú de Aplicación (la fase de campo) solo se muestra si el servidor
+   * lo autoriza. Sin esa respuesta: fail-closed (no se muestra). En local,
+   * sin SSO, se muestra para poder trabajar.
+   */
+  const puedeVerAplicacion = servidor
+    ? (typeof servidor.puedeVerAplicacion === 'boolean' ? servidor.puedeVerAplicacion : false)
+    : local;
+
+  return {
+    correo,
+    rolId,
+    rolNombre,
+    rol,
+    esAdmin,
+    esLider,
+    esPsicologo,
+    esCliente,
+    rolConocido,
+    puedeVerAplicacion,
+    mostrarAsistencia: puedeVerAplicacion,
+    sesion: !!(id || correo !== ''),
+  };
+}
+
+// ------------------------------------------------------------------ sincronizar --
+
+/**
+ * Qué falta para poder sincronizar contra la tabulación.
+ *
+ * Devuelve el mensaje de error, o null cuando está todo. No inventa: sin
+ * programación destino no hay evaluación contra la que cruzar, y sin hoja no
+ * hay tabulación.
+ */
+export function validarSincronizacion(campos) {
+  const c = campos && typeof campos === 'object' ? campos : {};
+  const sheetId = String(c.sheetId ?? '').trim();
+  const programacionId = String(c.programacionId ?? '').trim();
+  if (sheetId === '') return 'Falta el ID de la hoja de tabulación.';
+  if (programacionId === '') return 'Elegí la programación destino.';
+  return null;
+}
+
+/**
+ * El resumen de la sincronización, listo para pintar.
+ *
+ * Un contador que no vino se muestra como "Sin dato": nunca 0, porque 0
+ * significa "no se actualizó nada" y "no vino" es otra cosa.
+ */
+export function formatearResumenSincronizacion(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const n = (v) => formatearEntero(typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const items = [
+    { rotulo: 'Tabulados leídos', valor: n(p.tabulados) },
+    { rotulo: 'Empleados a actualizar', valor: n(p.actualizadosEmp) },
+    { rotulo: 'Fecha asignada', valor: n(p.fechaAsignada) },
+    { rotulo: 'Inactivos', valor: n(p.inactivados) },
+    { rotulo: 'Asistencias nuevas', valor: n(p.nuevasAsistencias) },
+  ];
+  return {
+    titulo: p.dryRun === false ? 'Sincronización aplicada' : 'Vista previa (no se escribió nada)',
+    items,
+    lineas: items.map((i) => `${i.rotulo}: ${i.valor}`),
+    detalles: Array.isArray(p.detalles) ? p.detalles.map((d) => String(d)) : [],
+  };
+}
+
 // ------------------------------------------------------------------ interfaz --
 
 if (typeof document !== 'undefined') {
@@ -366,9 +496,25 @@ function iniciar() {
     return datos;
   }
 
+  const btnTema = $('#btn-tema');
+  const aplicarTema = (tema) => {
+    document.documentElement.dataset.tema = tema;
+    if (btnTema) btnTema.textContent = tema === 'oscuro' ? '☀ Claro' : '🌙 Oscuro';
+    try { localStorage.setItem('brp_tema', tema); } catch {}
+  };
+  let temaInicial = 'claro';
+  try {
+    temaInicial = localStorage.getItem('brp_tema')
+      || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro');
+  } catch {}
+  aplicarTema(temaInicial);
+  btnTema?.addEventListener('click', () => {
+    aplicarTema(document.documentElement.dataset.tema === 'oscuro' ? 'claro' : 'oscuro');
+  });
+
   // ------------------------------------------------------------- pestañas --
 
-  const tabs = Array.from(document.querySelectorAll('.tab'));
+  const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
   const paneles = Array.from(document.querySelectorAll('.panel'));
 
   function activar(nombre) {
@@ -385,11 +531,39 @@ function iniciar() {
     if (nombre === 'resultados' && !estado.resultadosVm) {
       cargarResultados();
     }
+    if (nombre === 'evaluaciones') {
+      pintarEvaluacionesCards();
+    }
+    if (nombre === 'asistencia') {
+      $('#bloque-sesion').hidden = true;
+      $('#bloque-programaciones').hidden = false;
+      poblarFiltroProgEvaluacion();
+      if (!estado.programaciones) cargarProgramaciones();
+    }
+    if (nombre === 'sincronizar') {
+      cargarProgramacionesSync();
+    }
   }
 
   for (const tab of tabs) {
     tab.addEventListener('click', () => activar(tab.dataset.tab));
   }
+
+  const navEl = document.querySelector('.tabs');
+  for (const btnRaiz of document.querySelectorAll('.nav-raiz-btn')) {
+    btnRaiz.addEventListener('click', () => {
+      if (navEl) navEl.dataset.modulo = btnRaiz.dataset.modulo;
+    });
+  }
+  $('#btn-nav-volver')?.addEventListener('click', () => {
+    if (navEl) delete navEl.dataset.modulo;
+    const sesionEl = $('#bloque-sesion');
+    const progEl = $('#bloque-programaciones');
+    if (sesionEl && progEl && !sesionEl.hidden) {
+      sesionEl.hidden = true;
+      progEl.hidden = false;
+    }
+  });
 
   const hash = (window.location.hash || '').replace('#', '');
   if (tabs.some((t) => t.dataset.tab === hash)) activar(hash);
@@ -594,9 +768,6 @@ function iniciar() {
 
     marcarInsignia('#insignia-corte', corte ? `corte ${fechaCorta(corte)}` : '');
     $('#pie-fuente').textContent = payload?.fuente ? `Fuente: ${payload.fuente}` : '';
-    $('#pie-actualizado').textContent = vm.fuentes.resultados.actualizadoEn
-      ? `Datos leídos: ${fechaCorta(vm.fuentes.resultados.actualizadoEn)}`
-      : 'Datos leídos: sin fecha';
 
     pintarHistograma(vm.porDia);
     pintarCiudades(vm.porMunicipio);
@@ -1356,6 +1527,452 @@ function iniciar() {
     cargarResultados();
   });
 
+  async function enviar(endpoint, body) {
+    const url = construirUrl(apiBase(), endpoint, {});
+    const respuesta = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const datos = await respuesta.json().catch(() => null);
+    if (!respuesta.ok || !datos || datos.ok === false) {
+      throw new Error((datos && datos.error) || `HTTP ${respuesta.status}`);
+    }
+    return datos;
+  }
+
+  function mostrarAvisoAsist(texto, esError = false) {
+    const aviso = $('#aviso-asistencia');
+    if (!aviso) return;
+    aviso.textContent = texto;
+    aviso.classList.toggle('error', esError);
+    aviso.hidden = false;
+  }
+
+  function ocultarAvisoAsist() {
+    const aviso = $('#aviso-asistencia');
+    if (aviso) aviso.hidden = true;
+  }
+
+  function poblarFiltroProgEvaluacion() {
+    const sel = $('#f-prog-evaluacion');
+    if (!sel) return;
+    const actual = sel.value || estado.evaluacion || '';
+    sel.textContent = '';
+    const todas = document.createElement('option');
+    todas.value = '';
+    todas.textContent = 'Todas las evaluaciones';
+    sel.append(todas);
+    for (const ev of estado.evaluaciones || []) {
+      const op = document.createElement('option');
+      op.value = ev.id;
+      op.textContent = [ev.entidad, ev.anno, ev.descripcion].filter(Boolean).join(' · ') || ev.id;
+      sel.append(op);
+    }
+    if (actual && Array.from(sel.options).some((o) => o.value === actual)) {
+      sel.value = actual;
+    }
+  }
+
+  function pintarEvaluacionesCards() {
+    const cont = $('#lista-evaluaciones-cards');
+    if (!cont) return;
+    cont.textContent = '';
+    const lista = estado.evaluaciones || [];
+    if (lista.length === 0) {
+      cont.textContent = 'Sin evaluaciones disponibles.';
+      return;
+    }
+    for (const ev of lista) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+      const info = document.createElement('div');
+      info.className = 'item-card-info';
+      const tit = document.createElement('strong');
+      tit.textContent = ev.descripcion || [ev.entidad, ev.anno].filter(Boolean).join(' · ') || ev.id;
+      const sub = document.createElement('span');
+      sub.className = 'ayuda';
+      sub.textContent = `${ev.entidad ? ev.entidad + ' · ' : ''}Activos: ${formatearEntero(ev.activos)} · Asistentes: ${formatearEntero(ev.asistentes)}`;
+      info.append(tit, sub);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'boton secundario';
+      btn.textContent = 'Ver programaciones';
+      btn.addEventListener('click', () => {
+        estado.progEvaluacionId = ev.id;
+        estado.programaciones = null;
+        activar('asistencia');
+      });
+      card.append(info, btn);
+      cont.append(card);
+    }
+  }
+
+  async function cargarProgramaciones() {
+    try {
+      const ev = estado.progEvaluacionId || estado.evaluacion || '';
+      const datos = await pedir('programaciones', ev ? { evaluacion: ev } : {});
+      estado.programaciones = datos.programaciones || [];
+      estado.sesionActivaId = datos.sesionActivaId || null;
+      ocultarAvisoAsist();
+      pintarProgramaciones();
+    } catch (error) {
+      mostrarAvisoAsist(error.message, true);
+    }
+  }
+
+  function pintarResumenEvalProg() {
+    const box = $('#prog-eval-resumen');
+    if (!box) return;
+    const evId = estado.progEvaluacionId || estado.evaluacion || '';
+    const ev = (estado.evaluaciones || []).find((e) => e.id === evId);
+    if (!ev) {
+      box.hidden = true;
+      return;
+    }
+    const cob = ev.activos > 0 ? `${((ev.asistentes / ev.activos) * 100).toFixed(1).replace('.', ',')} %` : '—';
+    box.hidden = false;
+    box.textContent = '';
+    const items = [
+      ['Entidad', ev.entidad || '—'],
+      ['Año', ev.anno || '—'],
+      ['Maestra activos', formatearEntero(ev.activos)],
+      ['Asistentes', formatearEntero(ev.asistentes)],
+      ['Cobertura', cob],
+    ];
+    for (const [rot, val] of items) {
+      const div = document.createElement('div');
+      div.className = 'prog-eval-stat';
+      const s1 = document.createElement('span');
+      s1.className = 'rotulo';
+      s1.textContent = rot;
+      const s2 = document.createElement('strong');
+      s2.textContent = val;
+      div.append(s1, s2);
+      box.append(div);
+    }
+  }
+
+  function pintarProgramaciones() {
+    pintarResumenEvalProg();
+    const cont = $('#lista-programaciones-cards');
+    if (!cont) return;
+    cont.textContent = '';
+    const lista = estado.programaciones || [];
+    if (lista.length === 0) {
+      cont.textContent = 'Sin programaciones disponibles.';
+      return;
+    }
+    for (const p of lista) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+
+      const info = document.createElement('div');
+      info.className = 'item-card-info';
+      const tit = document.createElement('strong');
+      tit.textContent = p.psicologo || `Programación ${p.id}`;
+      const sub = document.createElement('span');
+      sub.className = 'ayuda';
+      sub.textContent = [p.fecha, p.sede].filter(Boolean).join(' - ') || '—';
+      info.append(tit, sub);
+
+      const der = document.createElement('div');
+      der.className = 'item-card-der';
+      const estadoBadge = document.createElement('span');
+      const estCls = p.estado === 'En proceso' ? 'est-proceso' : (p.estado === 'Cerrada' ? 'est-cerrada' : 'est-pendiente');
+      estadoBadge.className = `estado-pill ${estCls}`;
+      estadoBadge.textContent = `${p.estadoTexto || p.estado}-${p.conteo ?? 0}`;
+
+      const btnVer = document.createElement('button');
+      btnVer.type = 'button';
+      btnVer.className = 'btn-icono';
+      btnVer.title = 'Ver programación';
+      btnVer.textContent = '👁';
+      btnVer.addEventListener('click', async () => {
+        try {
+          const det = await pedir('sesion', { id: p.id });
+          mostrarSesion(det);
+        } catch (e) {
+          mostrarAvisoAsist(e.message, true);
+        }
+      });
+
+      const btnAcc = document.createElement('button');
+      btnAcc.type = 'button';
+      btnAcc.className = 'btn-icono';
+      if (p.estado === 'Pendiente') {
+        btnAcc.title = 'Abrir sesión';
+        btnAcc.textContent = '▶';
+        btnAcc.disabled = !!(estado.sesionActivaId && estado.sesionActivaId !== p.id);
+        btnAcc.addEventListener('click', async () => {
+          try {
+            const det = await enviar('sesion/abrir', { programacionId: p.id });
+            mostrarSesion(det);
+            cargarProgramaciones();
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+      } else if (p.estado === 'En proceso') {
+        btnAcc.title = 'Cerrar sesión';
+        btnAcc.textContent = '■';
+        btnAcc.addEventListener('click', async () => {
+          try {
+            const det = await enviar('sesion/cerrar', { programacionId: p.id });
+            mostrarSesion(det);
+            cargarProgramaciones();
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+      } else {
+        btnAcc.title = 'Reabrir sesión';
+        btnAcc.textContent = '»';
+        btnAcc.addEventListener('click', async () => {
+          try {
+            const det = await enviar('sesion/reabrir', { programacionId: p.id });
+            mostrarSesion(det);
+            cargarProgramaciones();
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+      }
+      der.append(estadoBadge, btnVer, btnAcc);
+      card.append(info, der);
+      cont.append(card);
+    }
+  }
+
+  function mostrarSesion(det) {
+    estado.sesionActual = det;
+    const prog = det.programacion;
+    $('#bloque-programaciones').hidden = true;
+    $('#bloque-sesion').hidden = false;
+    $('#sesion-fecha').textContent = prog.fecha || '';
+    $('#sesion-titulo').textContent = prog.psicologo || 'Sesión';
+    $('#sesion-sede').textContent = prog.sede || prog.cliente || '';
+    $('#sesion-subtitulo').textContent = `${prog.direccion ? `Dirección: ${prog.direccion} · ` : ''}Estado: ${prog.estado}`;
+    $('#sesion-conteo').textContent = String(det.asistentes ?? 0);
+    const abierta = prog.estado === 'En proceso';
+    $('#btn-sesion-cerrar').hidden = !abierta;
+    $('#sesion-buscador-wrap').hidden = !abierta;
+    $('#emp-resultados').textContent = '';
+
+    const cont = $('#lista-participantes-cards');
+    cont.textContent = '';
+    const lista = det.participantes || [];
+    if (lista.length === 0) {
+      cont.textContent = 'Sin registros en esta sesión.';
+      return;
+    }
+    for (const part of lista) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+      const info = document.createElement('div');
+      info.className = 'item-card-info';
+      const tit = document.createElement('strong');
+      tit.textContent = `Forma ${part.forma || '—'}`;
+      const sub = document.createElement('span');
+      sub.className = 'ayuda';
+      sub.textContent = `CC: ${part.cedula || '—'} - ${part.nombre || part.empleadoId} - ${part.cargo || '—'}`;
+
+      const estRaw = String(part.estado || '');
+      const dilRaw = String(part.diligencia || '').toLowerCase();
+      let estLabel = 'Pendiente';
+      let estClass = 'asist-pendiente';
+      if (estRaw === '20' || dilRaw === 'aplicó' || dilRaw === 'aplico') {
+        estLabel = 'Aplicó';
+        estClass = 'asist-aplico';
+      } else if (estRaw === '21' || dilRaw.includes('no aplic')) {
+        estLabel = 'No aplicó';
+        estClass = 'asist-no-aplico';
+      }
+      const badge = document.createElement('span');
+      badge.className = `estado-pill ${estClass}`;
+      badge.textContent = estLabel;
+
+      info.append(tit, sub, badge);
+      card.append(info);
+
+      if (abierta) {
+        const acciones = document.createElement('div');
+        acciones.className = 'item-card-der';
+
+        const btnNoAsistio = document.createElement('button');
+        btnNoAsistio.type = 'button';
+        btnNoAsistio.className = 'btn-icono-limpio peligro';
+        btnNoAsistio.title = 'No asistió (elimina de asistencia)';
+        btnNoAsistio.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.1.45-2.1 1.17-2.83C14.12 14.44 12.96 14 12 14zm9.12 1.46L19.7 16.88l-1.42-1.42-1.06 1.06 1.42 1.42-1.42 1.42 1.06 1.06 1.42-1.42 1.42 1.42 1.06-1.06-1.42-1.42 1.42-1.42z"/></svg>';
+        btnNoAsistio.addEventListener('click', async () => {
+          try {
+            const nuevo = await enviar('asistencias/marcar', {
+              programacionId: prog.id,
+              empleadoId: part.empleadoId,
+              accion: 'no_asistio',
+            });
+            mostrarSesion(nuevo);
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+
+        const btnNoDil = document.createElement('button');
+        btnNoDil.type = 'button';
+        btnNoDil.className = 'btn-icono-limpio naranja';
+        btnNoDil.title = 'No diligencia voluntariamente';
+        btnNoDil.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-4.3 11.3L14.3 14.7 12 12.4l-2.3 2.3-1.4-1.4L10.6 11 8.3 8.7l1.4-1.4L12 9.6l2.3-2.3 1.4 1.4L13.4 11l2.3 2.3z"/></svg>';
+        btnNoDil.addEventListener('click', async () => {
+          try {
+            const nuevo = await enviar('asistencias/marcar', {
+              programacionId: prog.id,
+              empleadoId: part.empleadoId,
+              accion: 'no_diligencia',
+            });
+            mostrarSesion(nuevo);
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+
+        acciones.append(btnNoAsistio);
+
+        if (estLabel !== 'No aplicó') {
+          acciones.append(btnNoDil);
+        }
+
+        if (estLabel !== 'Aplicó') {
+          const btnOk = document.createElement('button');
+          btnOk.type = 'button';
+          btnOk.className = 'btn-icono-limpio ok';
+          btnOk.title = 'Aplicó';
+          btnOk.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.1.45-2.1 1.17-2.83C14.12 14.44 12.96 14 12 14zm9.6 1.6l-4.2 4.2-2.1-2.1-1.4 1.4 3.5 3.5 5.6-5.6z"/></svg>';
+          btnOk.addEventListener('click', async () => {
+            try {
+              const nuevo = await enviar('asistencias/marcar', {
+                programacionId: prog.id,
+                empleadoId: part.empleadoId,
+                accion: 'aplico',
+              });
+              mostrarSesion(nuevo);
+            } catch (e) {
+              mostrarAvisoAsist(e.message, true);
+            }
+          });
+          acciones.append(btnOk);
+        }
+
+        card.append(acciones);
+      }
+      cont.append(card);
+    }
+  }
+
+  $('#f-prog-evaluacion')?.addEventListener('change', () => cargarProgramaciones());
+  $('#btn-prog-refrescar')?.addEventListener('click', () => cargarProgramaciones());
+  $('#btn-seguridad-login')?.addEventListener('click', () => {
+    window.location.href = construirUrl(apiBase(), 'me', {});
+  });
+  $('#btn-seguridad-logout')?.addEventListener('click', () => {
+    window.location.reload();
+  });
+  $('#btn-sesion-volver')?.addEventListener('click', () => {
+    $('#bloque-sesion').hidden = true;
+    $('#bloque-programaciones').hidden = false;
+    cargarProgramaciones();
+  });
+  $('#btn-sesion-cerrar')?.addEventListener('click', async () => {
+    const prog = estado.sesionActual?.programacion;
+    if (!prog) return;
+    try {
+      const nuevo = await enviar('sesion/cerrar', { programacionId: prog.id });
+      mostrarSesion(nuevo);
+      cargarProgramaciones();
+    } catch (e) {
+      mostrarAvisoAsist(e.message, true);
+    }
+  });
+  $('#btn-emp-nuevo-toggle')?.addEventListener('click', () => {
+    const form = $('#emp-nuevo-form');
+    if (form) form.hidden = !form.hidden;
+  });
+
+  $('#btn-emp-crear')?.addEventListener('click', async () => {
+    const prog = estado.sesionActual?.programacion;
+    if (!prog) return;
+    try {
+      const nuevo = await enviar('empleados/crear', {
+        evaluacionId: prog.evaluacionId || estado.progEvaluacionId || estado.evaluacion || '',
+        programacionId: prog.id,
+        cedula: $('#n-emp-cedula')?.value || '',
+        nombre: $('#n-emp-nombre')?.value || '',
+        cargo: $('#n-emp-cargo')?.value || '',
+        forma: $('#n-emp-forma')?.value || 'A',
+      });
+      if ($('#emp-nuevo-form')) $('#emp-nuevo-form').hidden = true;
+      if ($('#n-emp-cedula')) $('#n-emp-cedula').value = '';
+      if ($('#n-emp-nombre')) $('#n-emp-nombre').value = '';
+      if ($('#n-emp-cargo')) $('#n-emp-cargo').value = '';
+      ocultarAvisoAsist();
+      mostrarSesion(nuevo);
+    } catch (e) {
+      mostrarAvisoAsist(e.message, true);
+    }
+  });
+
+  $('#btn-emp-buscar')?.addEventListener('click', async () => {
+    const prog = estado.sesionActual?.programacion;
+    if (!prog) return;
+    const q = ($('#f-emp-buscar')?.value || '').trim();
+    const cont = $('#emp-resultados');
+    cont.textContent = 'Buscando…';
+    try {
+      const datos = await pedir('empleados/buscar', {
+        evaluacion: prog.evaluacionId || estado.evaluacion || '',
+        programacion: prog.id,
+        q,
+      });
+      cont.textContent = '';
+      for (const emp of datos.empleados || []) {
+        const fila = document.createElement('div');
+        fila.className = 'emp-item';
+        const info = document.createElement('span');
+        info.textContent = `${emp.nombre} (${emp.cedula}) · ${emp.cargo}`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'boton';
+        if (emp.yaRegistrado) {
+          btn.textContent = 'Ya registrado';
+          btn.disabled = true;
+        } else if (emp.enOtraSesion) {
+          btn.textContent = 'En otra sesión';
+          btn.disabled = true;
+        } else {
+          btn.textContent = 'Asignar';
+          btn.addEventListener('click', async () => {
+            try {
+              const nuevo = await enviar('asistencias/asignar', {
+                programacionId: prog.id,
+                empleadoId: emp.id,
+              });
+              mostrarSesion(nuevo);
+            } catch (e) {
+              mostrarAvisoAsist(e.message, true);
+            }
+          });
+        }
+        fila.append(info, btn);
+        cont.append(fila);
+      }
+      if ((datos.empleados || []).length === 0) {
+        cont.textContent = 'Sin coincidencias.';
+      }
+    } catch (e) {
+      cont.textContent = e.message;
+    }
+  });
+
   $('#btn-exportar-faltantes')?.addEventListener('click', () => {
     if (!estado.evaluacion) return;
     window.location.href = urlFaltantesCsv();
@@ -1397,9 +2014,229 @@ function iniciar() {
     pintarMapa();
   });
 
+  // ------------------------------------------------------------ sincronizar --
+  function mostrarAvisoSync(texto, esError = false) {
+    const aviso = $('#aviso-sincronizar');
+    if (!aviso) return;
+    aviso.textContent = texto;
+    aviso.classList.toggle('error', esError);
+    aviso.hidden = false;
+  }
+
+  function ocultarAvisoSync() {
+    const aviso = $('#aviso-sincronizar');
+    if (aviso) aviso.hidden = true;
+  }
+
+  function mostrarResultadoSync(mensaje, esError = false) {
+    const cont = $('#sync-resultado');
+    if (!cont) return;
+    cont.textContent = '';
+    cont.hidden = false;
+    cont.classList.toggle('sync-error', !!esError);
+    cont.textContent = mensaje;
+  }
+
+  /** Pinta el resumen con nodos del DOM: los detalles vienen de la hoja. */
+  function pintarResumenSync(datos) {
+    const cont = $('#sync-resultado');
+    if (!cont) return;
+    const resumen = formatearResumenSincronizacion(datos);
+    cont.textContent = '';
+    cont.hidden = false;
+    cont.classList.remove('sync-error');
+
+    const titulo = document.createElement('p');
+    titulo.className = 'sync-exito';
+    titulo.textContent = resumen.titulo;
+    cont.append(titulo);
+
+    const grid = document.createElement('div');
+    grid.className = 'sync-resumen';
+    for (const item of resumen.items) {
+      const caja = document.createElement('div');
+      caja.className = 'sync-item';
+      const rotulo = document.createElement('span');
+      rotulo.className = 'rotulo';
+      rotulo.textContent = item.rotulo;
+      const valor = document.createElement('span');
+      valor.className = 'valor';
+      valor.textContent = item.valor;
+      caja.append(rotulo, valor);
+      grid.append(caja);
+    }
+    cont.append(grid);
+
+    if (resumen.detalles.length) {
+      const detalle = document.createElement('div');
+      detalle.className = 'sync-detalle';
+      const fuerte = document.createElement('strong');
+      fuerte.textContent = 'Detalle:';
+      detalle.append(fuerte);
+      for (const linea of resumen.detalles) {
+        const p = document.createElement('div');
+        p.textContent = '• ' + linea;
+        detalle.append(p);
+      }
+      cont.append(detalle);
+    }
+  }
+
+  /** Las programaciones que el admin puede usar como destino del cruce. */
+  async function cargarProgramacionesSync() {
+    const sel = $('#f-sync-programacion');
+    if (!sel) return;
+    try {
+      const datos = await pedir('programaciones', {});
+      const lista = datos.programaciones || [];
+      sel.textContent = '';
+      if (lista.length === 0) {
+        const op = document.createElement('option');
+        op.value = '';
+        op.textContent = 'Sin programaciones disponibles';
+        sel.append(op);
+        return;
+      }
+      for (const p of lista) {
+        const op = document.createElement('option');
+        op.value = p.id;
+        op.textContent = [p.fecha, p.sede, p.cliente, p.psicologo, p.estadoTexto]
+          .filter(Boolean)
+          .join(' · ');
+        sel.append(op);
+      }
+    } catch (error) {
+      mostrarAvisoSync(error.message, true);
+    }
+  }
+
+  function invalidarEjecucionSync() {
+    const btn = $('#btn-sync-ejecutar');
+    if (btn) btn.disabled = true;
+  }
+
+  async function ejecutarSincronizar(dryRun) {
+    const sheetId = ($('#f-sync-sheet-id')?.value || '').trim();
+    const gid = ($('#f-sync-gid')?.value || '').trim();
+    const programacionId = ($('#f-sync-programacion')?.value || '').trim();
+
+    const error = validarSincronizacion({ sheetId, programacionId });
+    if (error) {
+      mostrarAvisoSync(error, true);
+      return;
+    }
+
+    const btnDry = $('#btn-sync-dryrun');
+    const btnExec = $('#btn-sync-ejecutar');
+    if (btnDry) btnDry.disabled = true;
+    if (btnExec) btnExec.disabled = true;
+    ocultarAvisoSync();
+    const cont = $('#sync-resultado');
+    if (cont) {
+      cont.hidden = true;
+      cont.textContent = '';
+    }
+
+    try {
+      const datos = await enviar('sincronizar-tabular', {
+        sheetId,
+        programacionId,
+        gid,
+        dryRun,
+      });
+
+      if (datos.ok) {
+        pintarResumenSync(datos);
+        if (dryRun) {
+          // Solo después de ver la vista previa se habilita escribir.
+          if (btnExec) btnExec.disabled = false;
+        } else {
+          await cargarCobertura(true);
+          await cargarResultados(true);
+        }
+      } else {
+        mostrarResultadoSync(datos.error || 'Error desconocido', true);
+      }
+    } catch (e) {
+      mostrarResultadoSync(e.message, true);
+    } finally {
+      if (btnDry) btnDry.disabled = false;
+    }
+  }
+
+  $('#btn-sync-dryrun')?.addEventListener('click', () => ejecutarSincronizar(true));
+  $('#btn-sync-ejecutar')?.addEventListener('click', () => ejecutarSincronizar(false));
+  for (const sel of ['#f-sync-sheet-id', '#f-sync-gid', '#f-sync-programacion']) {
+    $(sel)?.addEventListener('change', invalidarEjecucionSync);
+  }
+
+  async function aplicarVisibilidadRoles() {
+    try {
+      const salud = await pedir('salud', {});
+      if (salud && salud.version && $('#pie-version')) {
+        $('#pie-version').textContent = `v${salud.version}`;
+      }
+    } catch {
+    }
+
+    let me = null;
+    try {
+      me = await pedir('me', {});
+    } catch {
+    }
+
+    const vis = visibilidadRoles({
+      ...(me || {}),
+      identidad: estado.identidad || (me && me.identidad) || null,
+      alcance: estado.alcance || (me && me.alcance) || null,
+    });
+    const esAdmin = vis.esAdmin;
+    const mostrarAsistencia = vis.mostrarAsistencia;
+
+    if (vis.sesion) {
+      if ($('#btn-seguridad-login')) $('#btn-seguridad-login').hidden = true;
+      if ($('#btn-seguridad-logout')) $('#btn-seguridad-logout').hidden = false;
+    }
+    if ($('#link-appsheet-movil')) $('#link-appsheet-movil').hidden = !esAdmin;
+    if ($('#link-appsheet-web')) $('#link-appsheet-web').hidden = !esAdmin;
+    $('#link-appsheet-movil')?.addEventListener('click', () => {
+      window.open('https://www.appsheet.com/newshortcut/641a1c70-07d8-465a-ad9a-d56f7048a95c', '_blank', 'noopener');
+    });
+    $('#link-appsheet-web')?.addEventListener('click', () => {
+      window.open('https://www.appsheet.com/start/641a1c70-07d8-465a-ad9a-d56f7048a95c', '_blank', 'noopener');
+    });
+    for (const el of document.querySelectorAll('[data-grupo="asistencia"], .nav-raiz-btn[data-modulo="asistencia"]')) {
+      el.hidden = !mostrarAsistencia;
+    }
+    // Administración (Sincronizar): solo para admin.
+    for (const el of document.querySelectorAll('[data-grupo="admin"], .nav-raiz-btn[data-modulo="admin"]')) {
+      el.hidden = !esAdmin;
+    }
+    // Las pestañas de admin (p.ej. Sincronizar) se ocultan para todos los
+    // demás: son de a uno, pero la lista es la que manda.
+    for (const tab of document.querySelectorAll('.tab[data-admin="true"]')) {
+      tab.hidden = !esAdmin;
+    }
+
+    /*
+     * Si la pestaña activa (o el hash de entrada) está oculta —porque es de
+     * admin o porque su grupo no se muestra—, volver a Cobertura para no
+     * quedar en un panel sin menú.
+     */
+    const tabActivo = document.querySelector('.tab[aria-selected="true"]');
+    const grupoActivo = tabActivo && tabActivo.closest('.nav-grupo');
+    const grupoOculto = !!grupoActivo && !!grupoActivo.hidden;
+    if (tabActivo && (tabActivo.hidden || grupoOculto)) {
+      const navEl = document.querySelector('.tabs');
+      if (navEl && navEl.dataset.modulo === 'asistencia') delete navEl.dataset.modulo;
+      activar('cobertura');
+    }
+  }
+
   (async () => {
     try {
       await cargarAlcance();
+      await aplicarVisibilidadRoles();
       await cargarEvaluaciones();
       estado.filtros = leerFiltros();
       await Promise.all([cargarCobertura(), cargarResultados()]);

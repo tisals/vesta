@@ -7,9 +7,12 @@
  *
  * Las tres métricas NO se mezclan, porque tienen denominadores distintos:
  *
- *   cobertura de asistencia = asistentes / maestra
- *       maestra = empleados ACTIVOS del grupo (Estado = 1). Es la métrica
- *       técnica: cuántos de los que debían estar, estuvieron.
+ *   cobertura de asistencia = asistentes / maestra total
+ *       maestra total = TODOS los empleados del grupo (Estado 1 y Estado 2).
+ *       No resta retirados: el denominador es la maestra completa del cliente.
+ *
+ *   Resultados (tabulación) es otra vista: muestra resultados sobre los
+ *   ACTIVOS (Estado = 1) y aparta los inactivos (Estado = 2).
  *
  *   cobertura oficial = aplicadas / (meta − retirados)
  *       La meta y los retiros vienen del cliente, no del Sheet. Mientras no
@@ -159,10 +162,9 @@ final class CoverageService
                 continue;
             }
             $padron++;
-            if ($empleado['estado'] !== '1') {
-                continue;
+            if ($empleado['estado'] === '1') {
+                $activosDelPadron++;
             }
-            $activosDelPadron++;
             if ($empleado['entidad'] !== '') {
                 $entidadesSet[$empleado['entidad']] = true;
             }
@@ -200,8 +202,8 @@ final class CoverageService
         $resultados = $this->leerResultados();
         $notas = [
             'La meta del cliente y los retiros no están en el Sheet: la cobertura oficial y la bruta '
-            . 'no se pueden calcular todavía. Se muestra la cobertura de asistencia, que tiene '
-            . 'denominador propio (empleados activos).',
+            . 'no se pueden calcular todavía. Se muestra la cobertura de asistencia contra la maestra '
+            . 'total (incluye inactivos, sin restar retiros).',
         ];
         if ($resultados['filas'] === 0) {
             $notas[] = 'Sin datos de tabulación todavía';

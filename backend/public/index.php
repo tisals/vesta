@@ -131,6 +131,42 @@ $protegido = static function (callable $handler) use ($exigirSesion): callable {
     };
 };
 
+/**
+ * Actor de la sesión actual resuelto a roles del módulo.
+ *
+ * La identidad del SSO es anidada (`usuario.{email, rol_id, rol_nombre}`),
+ * no plana: leer `$identidad['email']` o `$identidad['rol']` daba null y el
+ * menú/filtros quedaban apagados para todos. Roles::desdeIdentidad() resuelve
+ * el mapa en un solo lugar (y degrada si el CRM manda el rol null).
+ *
+ * @return array<string, mixed>
+ */
+$actor = static function (): array {
+    $sso = App\SsoAuth::estaHabilitado();
+    $identidad = $sso ? App\SsoAuth::identidad() : null;
+    return App\Roles::desdeIdentidad($identidad, $sso);
+};
+
+/**
+ * Exige dueño (o admin/líder) y alcance de cliente sobre una programación.
+ * Devuelve los datos de la programación, o null si ya respondió 403/404.
+ *
+ * @param array<string, mixed> $actor
+ * @return array<string, mixed>|null
+ */
+$exigirProgramacion = static function (App\AsistenciaService $servicio, string $id, array $quien) use ($capa, $enAlcance, $json): ?array {
+    try {
+        $datos = $servicio->exigirAcceso($id, (string)$quien['email'], (bool)($quien['esAdmin'] || $quien['esLider']));
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+        return null;
+    }
+    if (!$enAlcance($capa(), (string)($datos['evaluacionId'] ?? ''))) {
+        return null;
+    }
+    return $datos;
+};
+
 
 /**
  * Sin SSO configurado, las rutas de datos NO exigen sesión: es lo que permite
@@ -145,9 +181,11 @@ if (!App\SsoAuth::exigirSesionActiva()) {
 }
 
 // ------------------------------------------------------------------ salud ----
-$router->get('/api/salud', function () use ($factory, $capa, $json): void {
+$router->get('/api/salud', function () use ($factory, $capa, $json, $root): void {
+    $composer = @json_decode((string)@file_get_contents($root . '/composer.json'), true);
     $json([
         'ok' => true,
+        'version' => $composer['version'] ?? '1.2.0',
         'modo' => $factory->isServiceAccount() ? 'service account' : 'oauth',
         'autorizado' => $factory->hasRefreshToken(),
         'capa' => $capa()->nombre(),
@@ -308,10 +346,10 @@ $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): 
  * Mercury (`POST /auth/login`). Es un puente mientras el shell del hub no está
  * expuesto en producción; se prende con `SSO_LOGIN_TEMPORAL=1`.
  */
-$renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200): void {
+$renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200, bool $challenge = false, string $email = ''): void {
     http_response_code($estado);
     header('Content-Type: text/html; charset=utf-8');
-    echo App\SsoLoginPage::render($error, $retorno);
+    echo App\SsoLoginPage::render($error, $retorno, $challenge, $email);
 };
 
 $router->get('/sso/login', function () use ($renderLogin): void {
@@ -319,6 +357,9 @@ $router->get('/sso/login', function () use ($renderLogin): void {
         header('Location: ' . (App\SsoAuth::shellUrl() ?: '/'), true, 302);
         return;
     }
+    // Un login a medio camino (segundo factor) que el usuario abandona: las
+    // credenciales pendientes se descartan.
+    App\SsoAuth::loginPendiente();
     $retorno = App\SsoAuth::retornoSeguro((string)($_GET['return_to'] ?? '/pwa/'));
     $renderLogin('', $retorno);
 });
@@ -333,8 +374,17 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
         return;
     }
 
-    $email = trim((string)($_POST['email'] ?? ''));
-    $password = (string)($_POST['password'] ?? '');
+    $codigo = trim((string)($_POST['code'] ?? ''));
+    $pendiente = $codigo !== '' ? App\SsoAuth::loginPendiente() : null;
+    if ($pendiente !== null) {
+        // Reintento del segundo factor: las credenciales quedaron guardadas en
+        // la sesion del servidor cuando el broker pidio el codigo.
+        $email = $pendiente['email'];
+        $password = $pendiente['password'];
+    } else {
+        $email = trim((string)($_POST['email'] ?? ''));
+        $password = (string)($_POST['password'] ?? '');
+    }
     $retorno = App\SsoAuth::retornoSeguro((string)($_POST['return_to'] ?? '/pwa/'));
 
     try {
@@ -343,7 +393,20 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
             App\SsoAuth::appSlug(),
             App\SsoAuth::appSecret(),
         );
-        $login = $broker->login($email, $password);
+        $login = $broker->login($email, $password, $codigo !== '' ? $codigo : null);
+        if (!$login['ok'] && ($login['challenge'] ?? false) === true) {
+            // El broker pidio el codigo del segundo factor: se guarda lo que
+            // falta (el codigo) y se vuelve a pintar la pantalla pidiendo el.
+            App\SsoAuth::guardarLoginPendiente($email, $password);
+            $renderLogin(
+                (string)($login['error'] ?? 'Te enviamos un código a tu correo.'),
+                $retorno,
+                401,
+                true,
+                $email
+            );
+            return;
+        }
         if (!$login['ok'] || $login['token'] === null) {
             $renderLogin((string)($login['error'] ?? 'Correo o contraseña incorrectos.'), $retorno, 401);
             return;
@@ -372,7 +435,17 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
 /** Identidad de la sesión actual (o 401 con la URL de reingreso). */
 $router->get('/api/me', function () use ($json): void {
     if (!App\SsoAuth::estaHabilitado()) {
-        $json(['ok' => true, 'sso' => false, 'identidad' => null]);
+        $json([
+            'ok' => true,
+            'sso' => false,
+            'identidad' => null,
+            'roles' => [
+                'esAdmin' => true,
+                'esCliente' => false,
+                'rolConocido' => true,
+                'puedeVerAplicacion' => true,
+            ],
+        ]);
         return;
     }
     $identidad = App\SsoAuth::identidad();
@@ -387,11 +460,24 @@ $router->get('/api/me', function () use ($json): void {
         ], 401);
         return;
     }
+    /*
+     * Los roles viaja resueltos por el servidor: el front no vuelve a
+     * adivinar si el usuario es cliente o admin (esa duplicación fue la que
+     * dejó el menú de Aplicación a la vista de todo el mundo).
+     */
+    $roles = App\Roles::desdeIdentidad($identidad, true);
     $json([
         'ok' => true,
         'sso' => true,
         'identidad' => $identidad,
         'alcance' => App\SsoAuth::alcance(),
+        'roles' => [
+            'esAdmin' => $roles['esAdmin'],
+            'esLider' => $roles['esLider'],
+            'esCliente' => $roles['esCliente'],
+            'rolConocido' => $roles['rolConocido'],
+            'puedeVerAplicacion' => $roles['puedeVerAplicacion'],
+        ],
     ]);
 });
 
@@ -403,6 +489,236 @@ $router->get('/sso/logout', function (): void {
         : (App\SsoAuth::shellUrl() ?: '/');
     header('Location: ' . $destino, true, 302);
 });
+
+/** --- Fase Asistencia: Programaciones y Marcación en campo --- */
+$router->get('/api/programaciones', $protegido(function () use ($capa, $json, $actor, $enAlcance): void {
+    try {
+        $a = $actor();
+        $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
+        $conexion = $capa();
+        if ($evaluacion !== '' && !$enAlcance($conexion, $evaluacion)) {
+            return;
+        }
+        $servicio = new App\AsistenciaService($conexion);
+        $resultado = $servicio->listarProgramaciones(
+            (string)$a['email'],
+            (bool)($a['esAdmin'] || $a['esLider']),
+            $evaluacion !== '' ? $evaluacion : null
+        );
+        $permitidos = App\SsoAuth::permitidos();
+        if ($permitidos !== null) {
+            $resultado['programaciones'] = array_values(array_filter(
+                $resultado['programaciones'],
+                static function (array $p) use ($conexion, $permitidos): bool {
+                    $ev = (string)($p['evaluacionId'] ?? '');
+                    return $ev !== '' && App\Alcance::puedeVer($conexion, $ev, $permitidos);
+                }
+            ));
+        }
+        $json(['ok' => true] + $resultado);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+}));
+
+$router->get('/api/sesion', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+    $id = trim((string)($_GET['id'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro id.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $servicio = new App\AsistenciaService($capa());
+        if ($exigirProgramacion($servicio, $id, $a) === null) {
+            return;
+        }
+        $json(['ok' => true] + $servicio->detalleSesion($id));
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+}));
+
+$router->post('/api/sesion/abrir', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $id = trim((string)($body['programacionId'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta programacionId.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $servicio = new App\AsistenciaService($capa());
+        if ($exigirProgramacion($servicio, $id, $a) === null) {
+            return;
+        }
+        $json(['ok' => true] + $servicio->abrirSesion($id, (string)$a['email'], (bool)($a['esAdmin'] || $a['esLider'])));
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+}));
+
+$router->post('/api/sesion/cerrar', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $id = trim((string)($body['programacionId'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta programacionId.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $servicio = new App\AsistenciaService($capa());
+        if ($exigirProgramacion($servicio, $id, $a) === null) {
+            return;
+        }
+        $json(['ok' => true] + $servicio->cerrarSesion($id, (string)$a['email'], (bool)($a['esAdmin'] || $a['esLider'])));
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+}));
+
+$router->post('/api/sesion/reabrir', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $id = trim((string)($body['programacionId'] ?? ''));
+    if ($id === '') {
+        $json(['ok' => false, 'error' => 'Falta programacionId.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $servicio = new App\AsistenciaService($capa());
+        if ($exigirProgramacion($servicio, $id, $a) === null) {
+            return;
+        }
+        $esAdmin = (bool)($a['esAdmin'] || $a['esLider']);
+        $json(['ok' => true] + $servicio->reabrirSesion($id, $esAdmin));
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+}));
+
+$router->get('/api/empleados/buscar', $protegido(function () use ($capa, $json, $actor, $enAlcance): void {
+    $ev = trim((string)($_GET['evaluacion'] ?? ''));
+    $prog = trim((string)($_GET['programacion'] ?? ''));
+    $q = trim((string)($_GET['q'] ?? ''));
+    if ($ev === '' || $prog === '') {
+        $json(['ok' => false, 'error' => 'Faltan evaluacion y programacion.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $conexion = $capa();
+        if (!$enAlcance($conexion, $ev)) {
+            return;
+        }
+        $servicio = new App\AsistenciaService($conexion);
+        $json([
+            'ok' => true,
+            'empleados' => $servicio->buscarEmpleados(
+                $ev,
+                $prog,
+                $q,
+                (string)$a['email'],
+                (bool)($a['esAdmin'] || $a['esLider'])
+            ),
+        ]);
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+}));
+
+$router->post('/api/empleados/crear', $protegido(function () use ($capa, $json, $actor, $enAlcance): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $ev = trim((string)($body['evaluacionId'] ?? ''));
+    $prog = trim((string)($body['programacionId'] ?? ''));
+    if ($ev === '' || $prog === '') {
+        $json(['ok' => false, 'error' => 'Faltan evaluacionId y programacionId.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $conexion = $capa();
+        if (!$enAlcance($conexion, $ev)) {
+            return;
+        }
+        $servicio = new App\AsistenciaService($conexion);
+        $json(['ok' => true] + $servicio->crearEmpleadoYAsignar(
+            $ev,
+            $prog,
+            $body,
+            (string)$a['email'],
+            (bool)($a['esAdmin'] || $a['esLider'])
+        ));
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+}));
+
+$router->post('/api/asistencias/asignar', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $prog = trim((string)($body['programacionId'] ?? ''));
+    $emp = trim((string)($body['empleadoId'] ?? ''));
+    if ($prog === '' || $emp === '') {
+        $json(['ok' => false, 'error' => 'Faltan programacionId y empleadoId.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $servicio = new App\AsistenciaService($capa());
+        if ($exigirProgramacion($servicio, $prog, $a) === null) {
+            return;
+        }
+        $json(['ok' => true] + $servicio->asignarParticipante(
+            $prog,
+            $emp,
+            (string)$a['email'],
+            (bool)($a['esAdmin'] || $a['esLider'])
+        ));
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+}));
+
+$router->post('/api/asistencias/marcar', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+    $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $prog = trim((string)($body['programacionId'] ?? ''));
+    $emp = trim((string)($body['empleadoId'] ?? ''));
+    $accion = trim((string)($body['accion'] ?? 'aplico'));
+    if ($prog === '' || $emp === '') {
+        $json(['ok' => false, 'error' => 'Faltan programacionId y empleadoId.'], 400);
+        return;
+    }
+    try {
+        $a = $actor();
+        $servicio = new App\AsistenciaService($capa());
+        if ($exigirProgramacion($servicio, $prog, $a) === null) {
+            return;
+        }
+        $json(['ok' => true] + $servicio->marcarParticipante(
+            $prog,
+            $emp,
+            $accion,
+            (string)$a['email'],
+            (bool)($a['esAdmin'] || $a['esLider'])
+        ));
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+}));
 
 /** Exportación CSV de empleados activos sin asistencia registrada. */
 $router->get('/api/faltantes', $protegido(function () use ($capa, $json, $enAlcance): void {
@@ -462,6 +778,64 @@ $router->get('/api/resultados', $protegido(function () use ($capa, $json, $enAlc
         $json(['ok' => true, 'fuente' => $conexion->nombre()] + $payload);
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+}));
+
+/**
+ * Admin: Sincronizar contra tabulación (vista previa o ejecución).
+ *
+ * El destino es una PROGRAMACIÓN (no un lugar suelto): la evaluación se
+ * deriva de ella, y el alcance de cliente se verifica contra esa evaluación
+ * antes de tocar nada. Igual que las otras rutas de datos, exige sesión.
+ */
+$router->post('/api/sincronizar-tabular', $protegido(function () use ($capa, $json, $actor, $enAlcance, $factory): void {
+    try {
+        $a = $actor();
+        if (!$a['esAdmin']) {
+            $json(['ok' => false, 'error' => 'Acceso denegado: se requiere rol de administrador.'], 403);
+            return;
+        }
+
+        $body = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($body)) {
+            $body = $_POST;
+        }
+        $sheetId = trim((string)($body['sheetId'] ?? ''));
+        $programacionId = trim((string)($body['programacionId'] ?? ''));
+        $gid = trim((string)($body['gid'] ?? ''));
+        // Sin dryRun explícito, se previsualiza: nadie escribe por accidente.
+        $dryRun = !array_key_exists('dryRun', $body) || (bool)$body['dryRun'];
+
+        if ($sheetId === '') {
+            $json(['ok' => false, 'error' => 'Falta el ID de la hoja de tabulación.'], 400);
+            return;
+        }
+        if ($programacionId === '') {
+            $json(['ok' => false, 'error' => 'Falta la programación destino.'], 400);
+            return;
+        }
+
+        $conexion = $capa();
+        $asistencia = new App\AsistenciaService($conexion);
+        $prog = $asistencia->exigirAcceso($programacionId, (string)$a['email'], true);
+        $evaluacionId = (string)($prog['evaluacionId'] ?? '');
+        if ($evaluacionId === '' || !$enAlcance($conexion, $evaluacionId)) {
+            return;
+        }
+
+        $servicio = new App\SincronizarService(
+            $conexion,
+            static fn(string $id, string $g): string => App\TabulacionDescarga::descargar($id, $g, $factory)
+        );
+        $resultado = $dryRun
+            ? $servicio->previsualizar($sheetId, $programacionId, $gid)
+            : $servicio->ejecutar($sheetId, $programacionId, $gid);
+
+        $json(['ok' => true] + $resultado);
+    } catch (App\AccesoDenegado $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 400);
     }
 }));
 

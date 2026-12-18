@@ -25,7 +25,7 @@ Prueba::afirmar(is_file($archivo), 'el front controller está');
 $codigo = (string)file_get_contents($archivo);
 
 /** Variables de la app que una ruta puede usar. */
-$appVars = ['json', 'capa', 'enAlcance', 'protegido', 'resolverAlcance', 'renderLogin', 'exigirSesion', 'root'];
+$appVars = ['json', 'capa', 'enAlcance', 'protegido', 'resolverAlcance', 'renderLogin', 'exigirSesion', 'root', 'actor', 'exigirProgramacion'];
 
 $problemas = [];
 $offset = 0;
@@ -80,6 +80,60 @@ Prueba::igual(
     [],
     array_values(array_unique($problemas)),
     'ninguna ruta usa una variable de la app sin declararla en su use (...)'
+);
+
+// --------------------------------------------------------------------------
+/*
+ * Las rutas de la fase Asistencia (participantes y marcación) tienen que pasar
+ * por la sesión igual que las de lectura. En producción quedaron registradas
+ * fuera de $protegido(...): /api/programaciones y /api/sesion respondían 200
+ * sin sesión (nombres, cédulas y cargos de participantes) y las escrituras
+ * estaban abiertas.
+ */
+Prueba::grupo('las rutas de la fase Asistencia exigen sesión');
+
+$rutasDeAsistencia = [
+    '/api/programaciones',
+    '/api/sesion',
+    '/api/sesion/abrir',
+    '/api/sesion/cerrar',
+    '/api/sesion/reabrir',
+    '/api/empleados/buscar',
+    '/api/empleados/crear',
+    '/api/asistencias/asignar',
+    '/api/asistencias/marcar',
+];
+
+foreach ($rutasDeAsistencia as $ruta) {
+    $patron = '#\$router->(?:get|post)\(\s*\'' . preg_quote($ruta, '#') . '\'\s*,\s*\$protegido\(#';
+    Prueba::afirmar(
+        (bool)preg_match($patron, $codigo),
+        $ruta . ' está envuelta en $protegido(...)'
+    );
+}
+
+// --------------------------------------------------------------------------
+/*
+ * La sincronización contra tabulación ESCRIBE en la hoja maestra (Fecha_evaluacion,
+ * Estado y filas de Asistencias). Por lo tanto: exige sesión, exige rol de
+ * administrador y respeta el alcance de cliente de la evaluación destino.
+ */
+Prueba::grupo('la sincronización contra tabulación es de admin y con alcance');
+
+$posSync = strpos($codigo, "'/api/sincronizar-tabular'");
+$bloqueSync = $posSync === false ? '' : substr($codigo, $posSync, 2600);
+Prueba::afirmar($posSync !== false, 'la ruta /api/sincronizar-tabular existe');
+Prueba::afirmar(
+    str_contains($bloqueSync, '$protegido('),
+    'la sincronización pasa por $protegido(...)'
+);
+Prueba::afirmar(
+    str_contains($bloqueSync, 'esAdmin'),
+    'la sincronización exige rol de administrador'
+);
+Prueba::afirmar(
+    str_contains($bloqueSync, '$enAlcance('),
+    'la sincronización respeta el alcance de cliente'
 );
 
 Prueba::cerrar();

@@ -181,6 +181,8 @@ Prueba::igual('/', SsoAuth::retornoSeguro('//evil.example.com'), 'un protocolo-r
 Prueba::igual('/', SsoAuth::retornoSeguro('https://evil.example.com'), 'una URL absoluta se corta');
 Prueba::igual('/', SsoAuth::retornoSeguro(''), 'vacío vuelve a la raíz');
 Prueba::igual('/', SsoAuth::retornoSeguro('pwa'), 'un camino sin barra se corta');
+Prueba::igual('/', SsoAuth::retornoSeguro('/vesta'), 'un camino que la app no sirve (el del hub) vuelve a la raiz');
+Prueba::igual('/control-asistencias', SsoAuth::retornoSeguro('/control-asistencias'), 'un camino que la app si sirve pasa');
 
 Prueba::grupo('el login temporal pide el JWT al broker (/auth/login)');
 
@@ -250,5 +252,69 @@ Prueba::afirmar(str_contains($htmlLogin, 'name="email"'), 'tiene campo email');
 Prueba::afirmar(str_contains($htmlLogin, 'name="password"'), 'tiene campo password');
 Prueba::afirmar(!str_contains($htmlLogin, '<script>alert(1)</script>'), 'el error se escapa (no es HTML crudo)');
 Prueba::afirmar(str_contains($htmlLogin, 'name="return_to"'), 'conserva el return_to en un campo oculto');
+
+Prueba::grupo('el segundo factor por correo');
+
+/* El broker pide el codigo: NO es una contrasena incorrecta. */
+$registro2FA = [];
+$broker2FA = new SsoBroker('https://mercurio.test/', 'asistencia', null, httpFalso([
+    '/auth/login' => [401, (string)json_encode([
+        'success' => false,
+        'error' => 'two_factor_required',
+        'message' => 'Se envio un codigo de verificacion al correo.',
+    ])],
+], $registro2FA));
+
+$desafio = $broker2FA->login('ana@tecnoinnsoft.dev', 'la-clave');
+Prueba::afirmar(!$desafio['ok'], 'sin codigo no hay sesion');
+Prueba::afirmar($desafio['challenge'] === true, 'el broker pide el codigo (no es "contrasena incorrecta")');
+Prueba::afirmar(str_contains((string)$desafio['error'], 'codigo'), 'el mensaje habla del codigo');
+$cuerpoPrimerIntento = json_decode((string)$registro2FA[0]['cuerpo'], true);
+Prueba::afirmar(!array_key_exists('code', $cuerpoPrimerIntento), 'el primer intento no manda codigo');
+
+/* El reintento manda el codigo. */
+$registro2FARetry = [];
+$broker2FARetry = new SsoBroker('https://mercurio.test/', 'asistencia', null, httpFalso([
+    '/auth/login' => [200, (string)json_encode([
+        'success' => true,
+        'data' => ['access_token' => 'token-con-codigo'],
+    ])],
+], $registro2FARetry));
+
+$conCodigo = $broker2FARetry->login('ana@tecnoinnsoft.dev', 'la-clave', '123456');
+Prueba::afirmar($conCodigo['ok'], 'con el codigo entra');
+Prueba::igual('token-con-codigo', $conCodigo['token'], 'el token sale de data.access_token');
+$cuerpoReintento = json_decode((string)$registro2FARetry[0]['cuerpo'], true);
+Prueba::igual('123456', $cuerpoReintento['code'] ?? null, 'el reintento manda el codigo');
+
+/* Una contrasena incorrecta sigue siendo una contrasena incorrecta. */
+$brokerMalo = new SsoBroker('https://mercurio.test/', 'asistencia', null, httpFalso([
+    '/auth/login' => [401, (string)json_encode([
+        'success' => false,
+        'error' => 'invalid_credentials',
+    ])],
+]));
+$malo = $brokerMalo->login('ana@tecnoinnsoft.dev', 'la-clave-mala');
+Prueba::afirmar(!$malo['ok'], 'una contrasena mala no entra');
+Prueba::afirmar($malo['challenge'] === false, 'y no pide codigo');
+
+/* El limite de envios: no se mando ningun codigo, hay que esperar. */
+$brokerLimite = new SsoBroker('https://mercurio.test/', 'asistencia', null, httpFalso([
+    '/auth/login' => [429, (string)json_encode([
+        'success' => false,
+        'error' => 'two_factor_rate_limited',
+        'message' => 'Demasiados envios de codigo. Intenta en unos minutos.',
+    ])],
+]));
+$limite = $brokerLimite->login('ana@tecnoinnsoft.dev', 'la-clave');
+Prueba::afirmar(!$limite['ok'], 'con el limite no hay sesion');
+Prueba::afirmar($limite['challenge'] === false, 'y NO pide un codigo que no se mando');
+Prueba::afirmar(str_contains((string)$limite['error'], 'Demasiados'), 'avisa que hay que esperar');
+
+/* La pantalla del codigo. */
+$htmlCodigo = \App\SsoLoginPage::render('Se envio un codigo', '/pwa/', true, 'ana@tecnoinnsoft.dev');
+Prueba::afirmar(str_contains($htmlCodigo, 'name="code"'), 'pide el codigo');
+Prueba::afirmar(str_contains($htmlCodigo, 'ana@tecnoinnsoft.dev'), 'dice a quien se lo mando');
+Prueba::afirmar(!str_contains($htmlCodigo, 'name="password"'), 'no vuelve a pedir la contrasena');
 
 Prueba::cerrar();

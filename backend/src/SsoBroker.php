@@ -109,15 +109,25 @@ final class SsoBroker
      * /me/apps/{slug}/permisos). Sirve para el login temporal de Vesta mientras
      * el hub no esta expuesto en produccion.
      *
-     * @return array{ok:bool, token:?string, error:?string}
+     * El segundo factor (codigo de correo) hace que el login tenga dos pasos:
+     * el primero sin codigo (el broker lo pide) y el segundo con el codigo.
+     *
+     * @return array{ok:bool, token:?string, error:?string, challenge:bool}
      */
-    public function login(string $email, string $password): array
+    public function login(string $email, string $password, ?string $code = null): array
     {
         $email = trim($email);
         if ($email === '' || $password === '') {
-            return ['ok' => false, 'token' => null, 'error' => 'Completa el correo y la contrasena.'];
+            return ['ok' => false, 'token' => null, 'error' => 'Completa el correo y la contrasena.', 'challenge' => false];
         }
-        $cuerpo = json_encode(['email' => $email, 'password' => $password], JSON_UNESCAPED_UNICODE) ?: '{}';
+        $payload = ['email' => $email, 'password' => $password];
+        $code = $code !== null ? trim($code) : '';
+        if ($code !== '') {
+            // El codigo solo viaja en el reintento: el primer intento es el que
+            // lo pide.
+            $payload['code'] = $code;
+        }
+        $cuerpo = json_encode($payload, JSON_UNESCAPED_UNICODE) ?: '{}';
         $respuesta = $this->enviar(
             'POST',
             '/auth/login',
@@ -125,15 +135,43 @@ final class SsoBroker
             $cuerpo
         );
         if ($respuesta === null) {
-            return ['ok' => false, 'token' => null, 'error' => 'El servicio de inicio de sesion no respondio.'];
+            return ['ok' => false, 'token' => null, 'error' => 'El servicio de inicio de sesion no respondio.', 'challenge' => false];
         }
         $datos = json_decode((string)$respuesta['cuerpo'], true);
         $data = is_array($datos) ? ($datos['data'] ?? null) : null;
         $token = is_array($data) ? ($data['access_token'] ?? null) : null;
-        if ($respuesta['estado'] !== 200 || !is_string($token) || $token === '') {
-            return ['ok' => false, 'token' => null, 'error' => 'Correo o contrasena incorrectos.'];
+
+        /*
+         * El broker pide el codigo del segundo factor: NO es una contrasena
+         * incorrecta, es un paso mas del login.
+         */
+        $errorBroker = is_array($datos) ? (string)($datos['error'] ?? '') : '';
+        if ($errorBroker === 'two_factor_rate_limited') {
+            // El limite de envios: NO se mando ningun codigo, hay que esperar.
+            $mensaje = is_array($datos) ? (string)($datos['message'] ?? '') : '';
+
+            return [
+                'ok' => false,
+                'token' => null,
+                'error' => $mensaje !== '' ? $mensaje : 'Demasiados envios de codigo. Intenta en unos minutos.',
+                'challenge' => false,
+            ];
         }
-        return ['ok' => true, 'token' => $token, 'error' => null];
+        if ($errorBroker === 'two_factor_required') {
+            $mensaje = is_array($datos) ? (string)($datos['message'] ?? '') : '';
+
+            return [
+                'ok' => false,
+                'token' => null,
+                'error' => $mensaje !== '' ? $mensaje : 'Te enviamos un codigo a tu correo.',
+                'challenge' => true,
+            ];
+        }
+
+        if ($respuesta['estado'] !== 200 || !is_string($token) || $token === '') {
+            return ['ok' => false, 'token' => null, 'error' => 'Correo o contrasena incorrectos.', 'challenge' => false];
+        }
+        return ['ok' => true, 'token' => $token, 'error' => null, 'challenge' => false];
     }
 
     /**
