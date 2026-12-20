@@ -77,57 +77,126 @@ $local = Roles::desdeIdentidad(null, false);
 Prueba::afirmar($local['esAdmin'], 'sin SSO (local) es admin');
 Prueba::afirmar($local['puedeVerAplicacion'], 'sin SSO (local) ve Aplicación');
 
+/*
+ * EL ROL SE RESUELVE POR NOMBRE (L38).
+ *
+ * El CRM manda el nombre del rol y, por app, el rol que el usuario tiene EN
+ * ella. El `rol_id` global no dice nada de esta app: el 2 es "Comercial" en
+ * la base del CRM y "Psicólogo" en la que se sembró antes.
+ */
 $ana = Roles::desdeIdentidad([
-    'usuario' => ['id' => 2, 'email' => 'Ana@Ejemplo.com', 'name' => 'Ana', 'rol_id' => 7],
+    'usuario' => ['id' => 2, 'email' => 'Ana@Ejemplo.com', 'name' => 'Ana'],
+    'rol' => ['id' => 7, 'nombre' => 'Psicólogo'],
     'tenants' => [],
     'permisos' => [],
 ], true);
 Prueba::igual('ana@ejemplo.com', $ana['email'], 'el email se lee de usuario.email y se normaliza');
-Prueba::igual(7, $ana['rolId'], 'rol_id sale de usuario.rol_id');
-Prueba::afirmar($ana['esPsicologo'], 'rol_id 7 es psicóloga');
-Prueba::afirmar(!$ana['esAdmin'], 'psicóloga no es admin');
-Prueba::afirmar(!$ana['esLider'], 'psicóloga no es líder');
+Prueba::igual(7, $ana['rolId'], 'el rol se resuelve por nombre (y su id acompaña)');
+Prueba::igual('Psicólogo', $ana['rolNombre'], 'el nombre del rol es el que manda');
+Prueba::afirmar($ana['esPsicologo'], 'el rol "Psicólogo" es del equipo');
+Prueba::afirmar(!$ana['esAdmin'], 'una psicóloga no es admin');
+Prueba::afirmar(!$ana['esLider'], 'una psicóloga no es líder');
 Prueba::afirmar(
-    !$ana['puedeVerAplicacion'],
-    'psicóloga NO ve Aplicación mientras el CRM no sea confiable (fail-closed)'
+    $ana['puedeVerAplicacion'],
+    'la psicóloga ve Aplicación: el rol por nombre sí la identifica'
+);
+Prueba::igual('Psicólogo', $ana['rolTexto'], 'el rol se traduce a un texto legible');
+
+/* El caso real: rol global "Comercial" (id 2) y rol de la app "Administrador de app". */
+$director = Roles::desdeIdentidad([
+    'usuario' => ['id' => 1, 'email' => 'direccion.tis@gmail.com'],
+    'rol' => ['id' => 2, 'nombre' => 'Comercial'],
+    'apps' => [
+        ['slug' => 'vesta', 'nombre' => 'Vesta', 'rol' => 'Administrador de app', 'rol_id' => 8],
+    ],
+    'tenants' => [],
+    'permisos' => [],
+], true);
+Prueba::afirmar($director['esAdmin'], 'el rol EN LA app manda: es admin de Vesta');
+Prueba::afirmar(
+    $director['puedeVerAplicacion'],
+    'el admin de Vesta ve Aplicación aunque su rol global sea Comercial'
+);
+Prueba::igual('Administrador de app', $director['rolNombre'], 'se muestra el rol de la app');
+
+/* Sin rol en la app: se usa el global. */
+$comercial = Roles::desdeIdentidad([
+    'usuario' => ['id' => 3, 'email' => 'comercial@ejemplo.com'],
+    'rol' => ['id' => 2, 'nombre' => 'Comercial'],
+    'apps' => [['slug' => 'otra', 'nombre' => 'Otra', 'rol' => 'Administrador de app', 'rol_id' => 8]],
+    'tenants' => [],
+    'permisos' => [],
+], true);
+Prueba::afirmar(!$comercial['esAdmin'], 'el rol de otra app no cuenta');
+Prueba::afirmar(
+    !$comercial['puedeVerAplicacion'],
+    'un Comercial sin rol en Vesta no ve Aplicación (fail-closed)'
 );
 
 $admin = Roles::desdeIdentidad([
-    'usuario' => ['id' => 1, 'email' => 'persona@ejemplo.com', 'rol_id' => 1],
+    'usuario' => ['id' => 4, 'email' => 'persona@ejemplo.com'],
+    'rol' => ['id' => 1, 'nombre' => 'SuperAdmin'],
     'tenants' => [],
     'permisos' => [],
 ], true);
-Prueba::afirmar($admin['esAdmin'], 'rol_id 1 es admin aunque no venga rol_nombre');
+Prueba::afirmar($admin['esAdmin'], 'el rol "SuperAdmin" es admin');
 Prueba::afirmar($admin['esLider'], 'admin también es líder');
+Prueba::afirmar($admin['puedeVerAplicacion'], 'el admin ve Aplicación');
+Prueba::igual('Administrador', $admin['rolTexto'], 'el admin se muestra como Administrador');
 
 $lider = Roles::desdeIdentidad([
-    'usuario' => ['id' => 3, 'email' => 'lider@ejemplo.com', 'rol_id' => null, 'rol_nombre' => 'Psicólogo líder'],
+    'usuario' => ['id' => 5, 'email' => 'lider@ejemplo.com'],
+    'rol' => ['id' => 6, 'nombre' => 'Psicólogo líder'],
     'tenants' => [],
     'permisos' => [],
 ], true);
-Prueba::afirmar($lider['esLider'], 'rol_nombre "Psicólogo líder" es líder sin rol_id');
-Prueba::afirmar(!$lider['esAdmin'], 'líder no es admin');
+Prueba::afirmar($lider['esLider'], 'el rol "Psicólogo líder" es líder');
+Prueba::afirmar($lider['puedeVerAplicacion'], 'la líder ve Aplicación');
+Prueba::igual('Psicólogo líder', $lider['rolTexto'], 'la líder se muestra como tal');
 
 $cliente = Roles::desdeIdentidad([
-    'usuario' => ['id' => 4, 'email' => 'cliente@empresa.com', 'rol_id' => 5, 'rol_nombre' => 'Cliente'],
+    'usuario' => ['id' => 6, 'email' => 'cliente@empresa.com'],
+    'rol' => ['id' => 5, 'nombre' => 'Cliente'],
     'tenants' => [],
     'permisos' => [],
 ], true);
-Prueba::afirmar($cliente['esCliente'], 'rol_id 5 es cliente');
-Prueba::afirmar(!$cliente['puedeVerAplicacion'], 'cliente no ve el menú de Aplicación');
+Prueba::afirmar($cliente['esCliente'], 'el rol "Cliente" es cliente');
+Prueba::afirmar(!$cliente['puedeVerAplicacion'], 'el cliente no ve el menú de Aplicación');
+Prueba::igual('Cliente', $cliente['rolTexto'], 'el cliente se muestra como Cliente');
 
 $nulo = Roles::desdeIdentidad([
-    'usuario' => ['id' => 5, 'email' => 'x@ejemplo.com', 'name' => 'X', 'rol_id' => null],
+    'usuario' => ['id' => 7, 'email' => 'x@ejemplo.com', 'name' => 'X'],
     'tenants' => [],
     'permisos' => [],
 ], true);
-Prueba::afirmar(!$nulo['rolConocido'], 'rol null y sin nombre: rol desconocido');
+Prueba::afirmar(!$nulo['rolConocido'], 'sin rol ni nombre: rol desconocido');
 Prueba::afirmar(!$nulo['esAdmin'] && !$nulo['esCliente'], 'rol desconocido no es admin ni cliente');
 Prueba::afirmar(
     !$nulo['puedeVerAplicacion'],
-    'rol desconocido NO ve Aplicación: con el CRM a medias no se sabe si es cliente'
+    'rol desconocido NO ve Aplicación: no se sabe si es cliente'
 );
+Prueba::igual('Sin rol', $nulo['rolTexto'], 'sin rol se muestra "Sin rol" (información, no se inventa)');
 Prueba::igual('x@ejemplo.com', $nulo['email'], 'el email sigue saliendo aunque el rol sea null');
+
+/*
+ * Sin nombre pero con número: se cae al mapeo del RoleSeeder del CRM.
+ * El 2 es "Comercial" (no un rol de campo) y el 7 "Psicólogo".
+ */
+$porNumero = Roles::desdeIdentidad([
+    'usuario' => ['id' => 8, 'email' => 'por-numero@ejemplo.com', 'rol_id' => 7],
+    'tenants' => [],
+    'permisos' => [],
+], true);
+Prueba::afirmar($porNumero['esPsicologo'], 'sin nombre, el id 7 del CRM es Psicólogo');
+Prueba::afirmar($porNumero['puedeVerAplicacion'], 'y ese psicólogo ve Aplicación');
+
+$porNumeroCliente = Roles::desdeIdentidad([
+    'usuario' => ['id' => 9, 'email' => 'cliente2@empresa.com', 'rol_id' => 5],
+    'tenants' => [],
+    'permisos' => [],
+], true);
+Prueba::afirmar($porNumeroCliente['esCliente'], 'sin nombre, el id 5 del CRM es Cliente');
+Prueba::afirmar(!$porNumeroCliente['puedeVerAplicacion'], 'y ese cliente no ve Aplicación');
 
 /*
  * Cuando el CRM esté listo (roles confiables), la regla es la de siempre:

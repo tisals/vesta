@@ -27,6 +27,10 @@ final class SsoAuth
     public const TENANT_SESION = 'tenants';
     public const PERMISOS_SESION = 'permisos';
 
+    /** El rol global del usuario y el que tiene en cada app (por nombre). */
+    public const ROL_SESION = 'rol';
+    public const APPS_SESION = 'apps';
+
     public static function baseUrl(): string
     {
         return rtrim(trim((string)Entorno::leer('MERCURIO_BASE_URL', '')), '/');
@@ -188,7 +192,8 @@ final class SsoAuth
     /**
      * Identidad de la sesión actual, o null.
      *
-     * @return array{usuario:array<string,mixed>, tenants:array<int,string>, permisos:array<int,string>}|null
+     * @return array{usuario:array<string,mixed>, tenants:array<int,string>, permisos:array<int,string>,
+     *               rol:array{id:int,nombre:string}, apps:array<int,array<string,mixed>>}|null
      */
     public static function identidad(): ?array
     {
@@ -201,6 +206,12 @@ final class SsoAuth
             'usuario' => $datos['usuario'],
             'tenants' => is_array($datos[self::TENANT_SESION] ?? null) ? $datos[self::TENANT_SESION] : [],
             'permisos' => is_array($datos[self::PERMISOS_SESION] ?? null) ? $datos[self::PERMISOS_SESION] : [],
+            // El rol por nombre y el rol que el usuario tiene en cada app:
+            // sin esto, la app no puede saber si quien entra administra.
+            'rol' => is_array($datos[self::ROL_SESION] ?? null)
+                ? $datos[self::ROL_SESION]
+                : ['id' => 0, 'nombre' => ''],
+            'apps' => is_array($datos[self::APPS_SESION] ?? null) ? $datos[self::APPS_SESION] : [],
         ];
     }
 
@@ -277,12 +288,16 @@ final class SsoAuth
      * @param array<int,string> $tenants
      * @param array<int,string> $permisos
      * @param array{nits?:array<int,string>, sin_cliente?:array<int,string>, sin_crm?:array<int,string>, error?:?string} $alcance
+     * @param array{id:int,nombre:string} $rol          el rol global por nombre
+     * @param array<int,array<string,mixed>> $apps       el rol del usuario en cada app
      */
     public static function guardarIdentidad(
         array $usuario,
         array $tenants,
         array $permisos,
-        array $alcance = []
+        array $alcance = [],
+        array $rol = ['id' => 0, 'nombre' => ''],
+        array $apps = []
     ): void {
         self::asegurarSesion();
         session_regenerate_id(true);
@@ -290,6 +305,8 @@ final class SsoAuth
             'usuario' => $usuario,
             self::TENANT_SESION => array_values($tenants),
             self::PERMISOS_SESION => array_values($permisos),
+            self::ROL_SESION => $rol,
+            self::APPS_SESION => array_values($apps),
             'alcance' => [
                 // `Alcance::resolver()` devuelve la lista bajo `permitidos`;
                 // el contrato de la sesion la llama `nits`. Aceptar las dos

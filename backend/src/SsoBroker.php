@@ -215,8 +215,76 @@ final class SsoBroker
             'usuario' => $usuario,
             'tenants' => self::listaDeTexto($data['tenants'] ?? []),
             'permisos' => self::listaDeTexto($data['permissions'] ?? []),
+            /*
+             * El ROL por nombre y el rol que el usuario tiene EN CADA APP.
+             *
+             * El CRM manda el nombre del rol (no el número): "Lo que la app
+             * recibe es el NOMBRE del rol que el usuario tiene en esa app (y
+             * el global, si no tiene ninguna asignada)" (config/alcance.php
+             * del CRM). El `rol_id` global no dice nada de esta app: el
+             * número 2 puede ser "Comercial" en el CRM y "Psicólogo" en la
+             * base que se sembró antes. Con el nombre no hay ambigüedad.
+             *
+             * `apps` trae, por app, el rol del usuario EN ELLA
+             * (`rol`): para Vesta es el que decide si administra o no.
+             */
+            'rol' => self::rolGlobal($data),
+            'apps' => self::appsConRol($data),
             'error' => null,
         ];
+    }
+
+    /**
+     * El rol global del usuario: {id, nombre}.
+     *
+     * @param array<string,mixed> $data
+     * @return array{id:int, nombre:string}
+     */
+    private static function rolGlobal(array $data): array
+    {
+        $rol = $data['rol'] ?? null;
+        if (is_array($rol)) {
+            return [
+                'id' => (int)($rol['id'] ?? 0),
+                'nombre' => trim((string)($rol['nombre'] ?? $rol['name'] ?? '')),
+            ];
+        }
+        $usuario = is_array($data['user'] ?? null) ? $data['user'] : (is_array($data['usuario'] ?? null) ? $data['usuario'] : []);
+        return [
+            'id' => (int)($usuario['rol_id'] ?? 0),
+            'nombre' => trim((string)($usuario['rol_nombre'] ?? '')),
+        ];
+    }
+
+    /**
+     * Las apps del usuario, con el rol que tiene en cada una.
+     *
+     * @param array<string,mixed> $data
+     * @return array<int, array{slug:string, nombre:string, rol:string, rol_id:int}>
+     */
+    private static function appsConRol(array $data): array
+    {
+        $apps = $data['apps'] ?? [];
+        if (!is_array($apps)) {
+            return [];
+        }
+        $salida = [];
+        foreach ($apps as $app) {
+            if (!is_array($app)) {
+                continue;
+            }
+            $slug = trim((string)($app['slug'] ?? ''));
+            if ($slug === '') {
+                continue;
+            }
+            $salida[] = [
+                'slug' => $slug,
+                'nombre' => trim((string)($app['nombre'] ?? $app['name'] ?? '')),
+                'rol' => trim((string)($app['rol'] ?? '')),
+                'rol_id' => (int)($app['rol_id'] ?? 0),
+            ];
+        }
+        return $salida;
     }
 
     /**

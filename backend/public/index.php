@@ -332,7 +332,9 @@ $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): 
             $identidad['usuario'],
             $identidad['tenants'],
             $identidad['permisos'],
-            $alcance
+            $alcance,
+            $identidad['rol'],
+            $identidad['apps']
         );
         header('Location: ' . $retorno);
     } catch (Throwable $e) {
@@ -423,7 +425,9 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
             $identidad['usuario'],
             $identidad['tenants'],
             $identidad['permisos'],
-            $alcance
+            $alcance,
+            $identidad['rol'],
+            $identidad['apps']
         );
         header('Location: ' . $retorno, true, 302);
     } catch (Throwable $e) {
@@ -443,6 +447,9 @@ $router->get('/api/me', function () use ($json): void {
                 'esAdmin' => true,
                 'esCliente' => false,
                 'rolConocido' => true,
+                'rolId' => 0,
+                'rolNombre' => 'local',
+                'rolTexto' => 'Administrador',
                 'puedeVerAplicacion' => true,
             ],
         ]);
@@ -466,6 +473,13 @@ $router->get('/api/me', function () use ($json): void {
      * dejó el menú de Aplicación a la vista de todo el mundo).
      */
     $roles = App\Roles::desdeIdentidad($identidad, true);
+    $rolEnLaApp = '';
+    foreach ((array)($identidad['apps'] ?? []) as $app) {
+        if (is_array($app) && (string)($app['slug'] ?? '') === 'vesta') {
+            $rolEnLaApp = (string)($app['rol'] ?? '');
+            break;
+        }
+    }
     $json([
         'ok' => true,
         'sso' => true,
@@ -476,7 +490,14 @@ $router->get('/api/me', function () use ($json): void {
             'esLider' => $roles['esLider'],
             'esCliente' => $roles['esCliente'],
             'rolConocido' => $roles['rolConocido'],
+            'rolId' => $roles['rolId'],
+            'rolNombre' => $roles['rolNombre'],
+            'rolTexto' => $roles['rolTexto'],
             'puedeVerAplicacion' => $roles['puedeVerAplicacion'],
+            // El rol global y el de la app: para diagnosticar por qué el menú
+            // de Aplicación está (o no) a la vista.
+            'rolGlobal' => is_array($identidad['rol'] ?? null) ? $identidad['rol']['nombre'] ?? '' : '',
+            'rolEnLaApp' => $rolEnLaApp,
         ],
     ]);
 });

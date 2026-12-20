@@ -366,6 +366,7 @@ export function visibilidadRoles(me) {
   const rolConocido = servidor && typeof servidor.rolConocido === 'boolean'
     ? servidor.rolConocido
     : (rolId > 0 || rol !== '');
+  const rolTexto = servidor && typeof servidor.rolTexto === 'string' ? servidor.rolTexto : '';
 
   /*
    * El menú de Aplicación (la fase de campo) solo se muestra si el servidor
@@ -386,6 +387,7 @@ export function visibilidadRoles(me) {
     esPsicologo,
     esCliente,
     rolConocido,
+    rolTexto,
     puedeVerAplicacion,
     mostrarAsistencia: puedeVerAplicacion,
     sesion: !!(id || correo !== ''),
@@ -452,6 +454,7 @@ function iniciar() {
     cargandoResultados: false,
     alcance: null,
     identidad: null,
+    roles: null,
   };
 
   const apiBase = () => resolverApiBase(
@@ -641,7 +644,8 @@ function iniciar() {
       const me = await pedir('me');
       estado.alcance = me.alcance || null;
       estado.identidad = me.identidad || null;
-      pintarUsuario(estado.identidad);
+      estado.roles = me.roles || null;
+      pintarUsuario(estado.identidad, estado.roles);
       const aviso = avisoDeAlcance(estado.alcance);
       if (aviso) {
         mostrarAviso(aviso, true);
@@ -654,9 +658,15 @@ function iniciar() {
     }
   }
 
-  /** El header muestra quién está conectado (los datos que devuelve /api/me). */
-  function pintarUsuario(identidad) {
+  /**
+   * El header muestra quién está conectado y con qué rol.
+   *
+   * El rol se muestra aunque no venga: "Sin rol" es información, y sin ella
+   * nadie sabe por qué el menú de Aplicación está apagado (L37).
+   */
+  function pintarUsuario(identidad, roles) {
     const nodo = $('#usuario-correo');
+    const nodoRol = $('#usuario-rol');
     const boton = $('#btn-salir');
     if (!nodo) return;
     const usuario = identidad?.usuario || {};
@@ -665,6 +675,7 @@ function iniciar() {
     const etiqueta = nombre ? `${nombre} · ${correo}` : correo;
     if (!etiqueta) {
       nodo.hidden = true;
+      if (nodoRol) nodoRol.hidden = true;
       if (boton) boton.hidden = true;
       return;
     }
@@ -672,6 +683,23 @@ function iniciar() {
     nodo.title = `Sesión de ${correo}`;
     nodo.hidden = false;
     if (boton) boton.hidden = false;
+
+    if (nodoRol) {
+      const rolTexto = String(roles?.rolTexto || '').trim();
+      nodoRol.textContent = rolTexto ? `Rol: ${rolTexto}` : '';
+      nodoRol.hidden = !rolTexto;
+      if (rolTexto) {
+        /* El detalle de dónde salió el rol: sirve para diagnosticar sin
+           meterse al CRM (el rol en la app y el global no siempre coinciden). */
+        const partes = [`Rol en Vesta: ${rolTexto}`];
+        const enLaApp = String(roles?.rolEnLaApp || '').trim();
+        const global = String(roles?.rolGlobal || '').trim();
+        if (enLaApp && enLaApp !== rolTexto) partes.push(`Rol en la app: ${enLaApp}`);
+        if (global && global !== rolTexto) partes.push(`Rol global: ${global}`);
+        if (roles && roles.rolId) partes.push(`id ${roles.rolId}`);
+        nodoRol.title = partes.join(' · ');
+      }
+    }
   }
 
   async function cargarCobertura(refrescar = false) {
@@ -2189,6 +2217,7 @@ function iniciar() {
       ...(me || {}),
       identidad: estado.identidad || (me && me.identidad) || null,
       alcance: estado.alcance || (me && me.alcance) || null,
+      roles: estado.roles || (me && me.roles) || null,
     });
     const esAdmin = vis.esAdmin;
     const mostrarAsistencia = vis.mostrarAsistencia;

@@ -302,6 +302,7 @@ test('los roles resueltos por el servidor mandan sobre la identidad cruda', () =
       esLider: false,
       esCliente: false,
       rolConocido: true,
+      rolTexto: 'Psicólogo',
       puedeVerAplicacion: true,
     },
   };
@@ -311,6 +312,7 @@ test('los roles resueltos por el servidor mandan sobre la identidad cruda', () =
   assert.equal(psicologa.esPsicologo, true);
   assert.equal(psicologa.esAdmin, false);
   assert.equal(psicologa.esLider, false);
+  assert.equal(psicologa.rolTexto, 'Psicólogo', 'el rol se muestra en el header');
   assert.equal(psicologa.mostrarAsistencia, true, 'el servidor habilitó el menú: el front obedece');
   assert.equal(psicologa.sesion, true);
 

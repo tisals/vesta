@@ -143,6 +143,50 @@ Prueba::igual('u-9', $identidad['usuario']['id'] ?? null, 'el usuario sale de da
 Prueba::igual(['901307114', '830057687'], $identidad['tenants'], 'los tenants son los del usuario');
 Prueba::igual(['consulta'], $identidad['permisos'], 'y los permisos');
 
+/*
+ * El rol por NOMBRE y el rol que el usuario tiene en cada app (L38).
+ *
+ * El CRM los manda en el mismo bundle: `rol: {id, nombre}` y
+ * `apps: [{slug, rol, rol_id}]`. Sin ellos, la app no puede saber si quien
+ * entra administra Vesta.
+ */
+$brokerConRol = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([
+    '/me/identity' => [200, (string)json_encode([
+        'success' => true,
+        'data' => [
+            'user' => ['id' => 'u-10', 'email' => 'direccion.tis@gmail.com', 'name' => 'Jaime'],
+            'rol' => ['id' => 2, 'nombre' => 'Comercial'],
+            'apps' => [
+                ['slug' => 'vesta', 'nombre' => 'Vesta', 'rol' => 'Administrador de app', 'rol_id' => 8],
+                ['slug' => 'otra', 'nombre' => 'Otra', 'rol' => 'Psicólogo', 'rol_id' => 7],
+            ],
+            'tenants' => ['901307114'],
+            'permissions' => [],
+        ],
+    ])],
+]));
+$conRol = $brokerConRol->identidad('jwt');
+Prueba::afirmar($conRol['ok'], 'la identidad con rol se resuelve');
+Prueba::igual('Comercial', $conRol['rol']['nombre'] ?? null, 'el rol global se conserva por nombre');
+Prueba::igual(2, $conRol['rol']['id'] ?? null, 'y con su id');
+Prueba::igual(2, count($conRol['apps'] ?? []), 'las apps del usuario se conservan');
+Prueba::igual(
+    'Administrador de app',
+    $conRol['apps'][0]['rol'] ?? null,
+    'cada app trae el rol que el usuario tiene en ella'
+);
+Prueba::igual('vesta', $conRol['apps'][0]['slug'] ?? null, 'con su slug');
+
+$brokerSinRol = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([
+    '/me/identity' => [200, (string)json_encode([
+        'success' => true,
+        'data' => ['user' => ['id' => 'u-11', 'email' => 'x@y.z', 'rol_id' => 7]],
+    ])],
+]));
+$sinRol = $brokerSinRol->identidad('jwt');
+Prueba::igual('', $sinRol['rol']['nombre'] ?? null, 'sin bundle de rol, el nombre queda vacío');
+Prueba::igual([], $sinRol['apps'] ?? null, 'y no hay apps');
+
 $brokerSinId = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([
     '/me/identity' => [200, (string)json_encode(['success' => true, 'data' => ['user' => ['email' => 'x@y.z']]])],
 ]));

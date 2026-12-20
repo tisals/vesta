@@ -6,24 +6,28 @@
  *   ['usuario' => ['id', 'email', 'name', 'rol_id', 'rol_nombre', ...],
  *    'tenants' => [...], 'permisos' => [...]]
  *
- * El broker entrega `user: {id, email, name, estado, rol_id}`: el **id** del
- * rol llega, el **nombre** no siempre. Y el CRM está revisando que a veces
- * `rol_id` llega en null.
+ * El broker entrega `user: {id, email, name, estado, rol_id, rol_nombre}` y,
+ * en el mismo bundle, `rol: {id, nombre}` y `apps: [{slug, rol, rol_id, ...}]`.
  *
- * POR QUÉ EL MENÚ DE APLICACIÓN ESTÁ OCULTO (L37)
- * -----------------------------------------------
- * Con `rol_id` en null no se puede distinguir a un Cliente de un Psicólogo:
- * el nombre del rol no viene y el id falta. Mostrar el menú "Aplicación" a
- * ciegas le muestra la fase de campo al cliente; ocultarlo a ciegas se lo
- * esconde al psicólogo (que fue el reporte original).
+ * EL ROL SE RESUELVE POR NOMBRE, NO POR NÚMERO (L38)
+ * ---------------------------------------------------
+ * El CRM manda el nombre del rol: "lo que la app recibe es el NOMBRE del rol
+ * que el usuario tiene en esa app (y el global, si no tiene ninguna
+ * asignada)" (config/alcance.php del CRM). El `rol_id` global no dice nada de
+ * esta app: el 2 es "Comercial" en la base del CRM y "Psicólogo" en la que se
+ * sembró antes. Con el número solo, el módulo le negaba el menú a un admin
+ * (le llegó 2 y no vio nada).
  *
- * Mientras el CRM no exponga el rol de forma confiable, la regla es
- * fail-closed: **nadie** ve el menú de Aplicación. Las rutas de la API
- * siguen protegidas por dueño y alcance de cliente, así que el dato nunca
- * queda expuesto: lo que se apaga es el acceso desde el menú.
+ * Por eso el orden es: primero el rol que el usuario tiene EN Vesta
+ * (`apps[slug=vesta].rol`), y si no hay, el global (`rol.nombre`).
  *
- * Cuando el CRM esté listo, se cambia `ROLES_CRM_CONFIABLES` a `true` y la
- * regla pasa a ser la de siempre: rol conocido y no cliente.
+ * Mientras el CRM no resuelva el rol, la regla es fail-closed: el menú de
+ * Aplicación solo se muestra a los roles que sabemos que son del equipo
+ * (admin, líder, psicólogo). Un rol que no se puede identificar no lo ve, y
+ * el Cliente nunca.
+ *
+ * Las rutas de la API protegen el dato por dueño y alcance de cliente: lo
+ * que se apaga es el acceso desde el menú.
  *
  * Este archivo no lee sesiones ni hace I/O: recibe la identidad ya resuelta
  * y devuelve un mapa plano. Se prueba sin red en tests/php/asistencia.test.php.
@@ -36,26 +40,49 @@ final class Roles
     /**
      * ¿El CRM ya entrega el rol de forma confiable?
      *
-     * false = fail-closed: el menú de Aplicación no se muestra a nadie
-     * (L37). Se prende cuando el CRM devuelva `rol_id` (y nombre) sin nulls.
+     * false = fail-closed por usuario: el menú de Aplicación solo se muestra
+     * a los roles que sabemos que son del equipo (admin, líder, psicólogo).
+     * Un rol que el CRM no resolvió no ve el menú (L37). Se prende cuando el
+     * CRM devuelva `rol_id` y `rol_nombre` sin nulls.
      */
     public const ROLES_CRM_CONFIABLES = false;
 
-    /** Roles sembrados en el CRM (RoleSeeder). */
+    /** Roles sembrados en el CRM (RoleSeeder): solo se usan si NO llega el nombre. */
     public const ROL_SUPERADMIN = 1;
     public const ROL_CLIENTE = 5;
     public const ROL_PSICOLOGO_LIDER = 6;
     public const ROL_PSICOLOGO = 7;
 
     /**
-     * @param array{usuario?:array<string,mixed>, tenants?:array<int,string>, permisos?:array<int,string>}|null $identidad
-     * @param bool|null $rolesConfiables  override de `ROLES_CRM_CONFIABLES` (pruebas)
-     * @return array{email:string, rolId:int, rolNombre:string, rol:string, esAdmin:bool,
-     *               esLider:bool, esPsicologo:bool, esCliente:bool, rolConocido:bool,
-     *               puedeVerAplicacion:bool}
+     * Quién administra Vesta, por NOMBRE de rol.
+     *
+     * Es la misma lista del CRM (`config/alcance.php`, `rol_por_app.vesta`):
+     * el super admin, quien administra la app por concesión y la líder del
+     * programa. El CRM manda el nombre del rol que el usuario tiene EN la
+     * app, y la app decide qué nombres significan "administro".
      */
-    public static function desdeIdentidad(?array $identidad, bool $ssoHabilitado, ?bool $rolesConfiables = null): array
-    {
+    private const ADMIN_DE_LA_APP = [
+        'admin',
+        'superadmin',
+        'administrador de app',
+        'psicologo lider',
+    ];
+
+    /**
+     * @param array{usuario?:array<string,mixed>, tenants?:array<int,string>, permisos?:array<int,string>,
+     *              rol?:array{id:int,nombre:string}, apps?:array<int,array<string,mixed>>}|null $identidad
+     * @param bool|null $rolesConfiables  override de `ROLES_CRM_CONFIABLES` (pruebas)
+     * @param string $appSlug  la app whose vocabulary is used ('vesta')
+     * @return array{email:string, rolId:int, rolNombre:string, rol:string, rolTexto:string,
+     *               esAdmin:bool, esLider:bool, esPsicologo:bool, esCliente:bool,
+     *               rolConocido:bool, puedeVerAplicacion:bool}
+     */
+    public static function desdeIdentidad(
+        ?array $identidad,
+        bool $ssoHabilitado,
+        ?bool $rolesConfiables = null,
+        string $appSlug = 'vesta'
+    ): array {
         $confiables = $rolesConfiables ?? self::ROLES_CRM_CONFIABLES;
 
         if (!$ssoHabilitado) {
@@ -65,6 +92,7 @@ final class Roles
                 'rolId' => 0,
                 'rolNombre' => 'local',
                 'rol' => 'local',
+                'rolTexto' => 'Administrador',
                 'esAdmin' => true,
                 'esLider' => true,
                 'esPsicologo' => true,
@@ -78,53 +106,102 @@ final class Roles
         $permisos = is_array($identidad['permisos'] ?? null) ? $identidad['permisos'] : [];
 
         $email = self::texto($usuario['email'] ?? $usuario['correo'] ?? '');
-        $rol = $usuario['rol'] ?? $usuario['role'] ?? null;
-        $rolId = (int)($usuario['rol_id'] ?? $usuario['role_id'] ?? (is_array($rol) ? ($rol['id'] ?? 0) : 0));
-
-        $rolNombre = self::texto($usuario['rol_nombre'] ?? null);
-        if ($rolNombre === '') {
-            if (is_array($rol)) {
-                $rolNombre = self::texto($rol['nombre'] ?? $rol['name'] ?? '');
-            } elseif (is_string($rol)) {
-                $rolNombre = trim($rol);
-            }
-        }
-        $rolNorm = CoverageService::normalizarTexto($rolNombre);
         $emailNorm = CoverageService::normalizarTexto($email);
 
-        $esAdmin = $rolId === self::ROL_SUPERADMIN
-            || str_contains($rolNorm, 'admin')
-            || str_starts_with($rolNorm, 'super')
+        /*
+         * EL ROL SE RESUELVE POR NOMBRE, NO POR NÚMERO.
+         *
+         * El CRM manda el nombre del rol (es su contrato: "lo que la app
+         * recibe es el NOMBRE del rol que el usuario tiene en esa app"). El
+         * `rol_id` global no dice nada de esta app: el 2 es "Comercial" en la
+         * base del CRM y "Psicólogo" en la que se sembró antes. Con el
+         * `rol_id` solo, el módulo le negaba el menú a un admin (L38).
+         */
+        $rolGlobal = is_array($identidad['rol'] ?? null) ? $identidad['rol'] : [];
+        $rolUsuario = $usuario['rol'] ?? null;
+        $rolGlobalNombre = self::texto($rolGlobal['nombre'] ?? '');
+        if ($rolGlobalNombre === '') {
+            $rolGlobalNombre = self::texto($usuario['rol_nombre'] ?? '');
+        }
+        if ($rolGlobalNombre === '' && is_string($rolUsuario)) {
+            // Forma vieja: `rol` como texto.
+            $rolGlobalNombre = trim($rolUsuario);
+        }
+        if ($rolGlobalNombre === '' && is_array($rolUsuario)) {
+            $rolGlobalNombre = self::texto($rolUsuario['nombre'] ?? $rolUsuario['name'] ?? '');
+        }
+        $rolGlobalId = (int)($rolGlobal['id'] ?? $usuario['rol_id'] ?? 0);
+
+        $rolDeLaApp = self::rolDeLaApp($identidad['apps'] ?? [], $appSlug);
+        $nombre = $rolDeLaApp['nombre'] !== '' ? $rolDeLaApp['nombre'] : $rolGlobalNombre;
+        $rolId = $rolDeLaApp['id'] > 0 ? $rolDeLaApp['id'] : $rolGlobalId;
+
+        $norm = CoverageService::normalizarTexto($nombre);
+        $normGlobal = CoverageService::normalizarTexto($rolGlobalNombre);
+
+        /* Sin nombre: se cae al número, con el mapeo del RoleSeeder del CRM. */
+        $porNumero = static function (int $id): string {
+            return match ($id) {
+                self::ROL_SUPERADMIN => 'superadmin',
+                self::ROL_CLIENTE => 'cliente',
+                self::ROL_PSICOLOGO_LIDER => 'psicologo lider',
+                self::ROL_PSICOLOGO => 'psicologo',
+                default => '',
+            };
+        };
+        if ($norm === '' && $rolId > 0) {
+            $norm = $porNumero($rolId);
+        }
+        if ($normGlobal === '' && $rolGlobalId > 0) {
+            $normGlobal = $porNumero($rolGlobalId);
+        }
+
+        $esAdmin = in_array($norm, self::ADMIN_DE_LA_APP, true)
+            || in_array($normGlobal, self::ADMIN_DE_LA_APP, true)
             || str_starts_with($emailNorm, 'admin@')
             || in_array('*', array_map('strval', $permisos), true);
 
         $esLider = $esAdmin
-            || $rolId === self::ROL_PSICOLOGO_LIDER
-            || str_contains($rolNorm, 'lider');
+            || str_contains($norm, 'lider')
+            || str_contains($normGlobal, 'lider');
 
         $esPsicologo = $esLider
-            || $rolId === self::ROL_PSICOLOGO
-            || str_contains($rolNorm, 'psicolog');
+            || str_contains($norm, 'psicolog')
+            || str_contains($normGlobal, 'psicolog');
 
-        $esCliente = !$esAdmin && (
-            $rolId === self::ROL_CLIENTE || str_contains($rolNorm, 'cliente')
-        );
+        $esCliente = str_contains($norm, 'cliente') || str_contains($normGlobal, 'cliente');
 
-        $rolConocido = $rolId > 0 || $rolNorm !== '';
+        $rolConocido = $nombre !== '' || $rolId > 0;
 
         /*
-         * El menú de Aplicación se enciende solo cuando el CRM es confiable
-         * (ver ROLES_CRM_CONFIABLES). Con los roles a medias no se puede
-         * saber quién es cliente, y mostrarlo a ciegas le entrega la fase de
-         * campo al cliente.
+         * El menú de Aplicación (la fase de campo) se enciende solo para los
+         * roles que sabemos que son del equipo: admin, líder o psicólogo.
+         *
+         * Con los roles a medias (el CRM manda `rol_id` en null) NO se
+         * muestra: no hay forma de saber si quien entra es un cliente, y
+         * mostrarlo a ciegas le entrega la fase de campo.
+         *
+         * Cuando el CRM se ajuste (`ROLES_CRM_CONFIABLES = true`), la regla
+         * se ensancha a "rol conocido y no cliente", que es la del CRM.
          */
-        $puedeVerAplicacion = $confiables && $rolConocido && !$esCliente;
+        $puedeVerAplicacion = $confiables
+            ? ($rolConocido && !$esCliente)
+            : ($esAdmin || $esLider || $esPsicologo);
+
+        $rolTexto = match (true) {
+            str_contains($norm, 'lider') => 'Psicólogo líder',
+            $esAdmin => 'Administrador',
+            $esPsicologo => 'Psicólogo',
+            $esCliente => 'Cliente',
+            default => 'Sin rol',
+        };
 
         return [
             'email' => $emailNorm,
             'rolId' => $rolId,
-            'rolNombre' => $rolNombre,
-            'rol' => $rolNorm,
+            'rolNombre' => $nombre,
+            'rol' => $norm,
+            'rolTexto' => $rolTexto,
             'esAdmin' => $esAdmin,
             'esLider' => $esLider,
             'esPsicologo' => $esPsicologo,
@@ -132,6 +209,33 @@ final class Roles
             'rolConocido' => $rolConocido,
             'puedeVerAplicacion' => $puedeVerAplicacion,
         ];
+    }
+
+    /**
+     * El rol que el usuario tiene EN una app.
+     *
+     * El CRM manda, por app, el rol del usuario en ella (`rol`): para Vesta
+     * es el que decide si administra o no (el global puede ser "Comercial"
+     * y el de la app "Administrador de app").
+     *
+     * @param array<int,array<string,mixed>> $apps
+     * @return array{nombre:string, id:int}
+     */
+    private static function rolDeLaApp(array $apps, string $slug): array
+    {
+        foreach ($apps as $app) {
+            if (!is_array($app)) {
+                continue;
+            }
+            if (self::texto($app['slug'] ?? '') !== $slug) {
+                continue;
+            }
+            return [
+                'nombre' => self::texto($app['rol'] ?? ''),
+                'id' => (int)($app['rol_id'] ?? 0),
+            ];
+        }
+        return ['nombre' => '', 'id' => 0];
     }
 
     public static function texto($valor): string
