@@ -113,3 +113,12 @@ test('la información de la sesión vive en un menú desplegable, no en el heade
   assert.ok(!/id="btn-salir"[^>]*>Salir</.test(header),
     'el botón de salir no queda en el header');
 });
+
+test('el atributo hidden gana: nada se muestra aunque tenga display', () => {
+  const css = readFileSync(join(raiz, 'css', 'estilos.css'), 'utf8');
+  assert.match(
+    css,
+    /\[hidden\]\s*\{\s*display:\s*none\s*!important/,
+    'sin esto, un panel con display: flex queda siempre visible (el menú de usuario abierto solo)',
+  );
+});

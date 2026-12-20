@@ -304,6 +304,7 @@ test('los roles resueltos por el servidor mandan sobre la identidad cruda', () =
     roles: {
       esAdmin: false,
       esLider: false,
+      esPsicologo: true,
       esCliente: false,
       rolConocido: true,
       rolTexto: 'Psicólogo',
@@ -319,6 +320,20 @@ test('los roles resueltos por el servidor mandan sobre la identidad cruda', () =
   assert.equal(psicologa.rolTexto, 'Psicólogo', 'el rol se muestra en el header');
   assert.equal(psicologa.mostrarAsistencia, true, 'el servidor habilitó el menú: el front obedece');
   assert.equal(psicologa.sesion, true);
+
+  /*
+   * El "es psicólogo" lo dice el servidor: si el rol viene en el bundle del
+   * CRM (y no en `usuario.rol_nombre`), el front no lo puede deducir.
+   */
+  const soloRolEnBundle = visibilidadRoles({
+    ...base,
+    identidad: { usuario: { id: 2, email: 'ana@ejemplo.com' }, tenants: [], permisos: [] },
+    roles: { ...base.roles, esPsicologo: true },
+  });
+  assert.equal(soloRolEnBundle.esPsicologo, true, 'el rol del servidor manda aunque la identidad no lo traiga');
+
+  const noPsicologo = visibilidadRoles({ ...base, roles: { ...base.roles, esPsicologo: false } });
+  assert.equal(noPsicologo.esPsicologo, false, 'y si el servidor dice que no, no es');
 
   /* Si el servidor dice que NO, el front no lo muestra: no se vuelve a
      adivinar en el navegador. */

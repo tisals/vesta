@@ -362,7 +362,15 @@ export function visibilidadRoles(me) {
   const esLider = servidor && typeof servidor.esLider === 'boolean'
     ? servidor.esLider
     : (esAdmin || rolId === 6 || rol.includes('lider'));
-  const esPsicologo = esLider || rolId === 7 || rol.includes('psicolog');
+  /*
+   * El "es psicólogo" también lo resuelve el servidor: el rol puede venir
+   * en el bundle del CRM (rol.nombre / apps[].rol) y no en
+   * `usuario.rol_nombre`, y desde el front no se ve. Si el front lo adivinaba,
+   * el dashboard del psicólogo le mostraba las pestañas que debía ocultar.
+   */
+  const esPsicologo = servidor && typeof servidor.esPsicologo === 'boolean'
+    ? servidor.esPsicologo
+    : (esLider || rolId === 7 || rol.includes('psicolog'));
   const rolConocido = servidor && typeof servidor.rolConocido === 'boolean'
     ? servidor.rolConocido
     : (rolId > 0 || rol !== '');

@@ -476,6 +476,7 @@ $router->get('/api/me', function () use ($json): void {
             'roles' => [
                 'esAdmin' => true,
                 'esCliente' => false,
+                'esPsicologo' => true,
                 'rolConocido' => true,
                 'rolId' => 0,
                 'rolNombre' => 'local',
@@ -518,6 +519,7 @@ $router->get('/api/me', function () use ($json): void {
         'roles' => [
             'esAdmin' => $roles['esAdmin'],
             'esLider' => $roles['esLider'],
+            'esPsicologo' => $roles['esPsicologo'],
             'esCliente' => $roles['esCliente'],
             'rolConocido' => $roles['rolConocido'],
             'rolId' => $roles['rolId'],

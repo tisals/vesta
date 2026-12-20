@@ -838,6 +838,20 @@ td.num, th.num { text-align: right; }
   background-color: #e6f4f1;
 }
 
+/*
+ * En modo oscuro la fila activa y el hover no pueden seguir con un fondo
+ * claro: el texto es claro y se perdería el contraste (el grupo de la fila
+ * activa quedaba ilegible).
+ */
+html[data-tema="oscuro"] .mapa-fila:hover {
+  background-color: rgba(45, 212, 191, 0.10);
+}
+
+html[data-tema="oscuro"] .mapa-fila.activa {
+  outline-color: #2dd4bf;
+  background-color: rgba(45, 212, 191, 0.18);
+}
+
 /* ---------------------------------------------------------------------------
    Modo compacto para encabezado y cabecera de Resultados (mitad de altura)
    --------------------------------------------------------------------------- */
@@ -1218,6 +1232,18 @@ th.ordenable:hover {
 html[data-tema="oscuro"] .subtab[aria-selected="true"] {
   color: #2dd4bf;
   border-bottom-color: #2dd4bf;
+}
+
+/*
+ * `hidden` gana siempre.
+ *
+ * El navegador esconde lo que tiene el atributo `hidden`, pero cualquier
+ * regla de autor con `display` (un panel con `display: flex`, un avatar con
+ * `display: inline-flex`) le gana: el elemento queda visible. Esta regla
+ * deja el atributo como la fuente de la verdad.
+ */
+[hidden] {
+  display: none !important;
 }
 
 /* ------------------------------------------------------- menú de usuario -- */
