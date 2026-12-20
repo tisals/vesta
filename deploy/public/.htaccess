@@ -6,7 +6,7 @@
 #
 # No hay WordPress en este document root: la microapp es autonoma.
 
-DirectoryIndex index.php
+DirectoryIndex index.php index.html
 
 <IfModule mod_rewrite.c>
     RewriteEngine On

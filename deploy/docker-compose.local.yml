@@ -24,6 +24,16 @@ services:
       - ./dist/vesta:/var/www/html
     environment:
       APACHE_DOCUMENT_ROOT: /var/www/html/public
+      # El broker y el CRM, por la red de docker (sin DNS publico).
+      MERCURIO_BASE_URL: http://mercurio-fastapi-dev:8000
+      CRM_BASE_URL: http://minerva-backend
+      # La app que abre esta microapp en el catalogo.
+      SSO_APP_SLUG: vesta
+      # El login temporal (la pantalla propia de la app) mientras el hub no
+      # esta expuesto en produccion. Sin esto, /sso/login manda al shell.
+      SSO_LOGIN_TEMPORAL: "1"
+      # El hub de dev, para el reingreso.
+      SSO_SHELL_URL: http://localhost:5176/?lanzar=vesta
     # mod_rewrite + AllowOverride + DocumentRoot: sin esto el .htaccess del
     # bundle no enruta (todo da 404) y el docroot apunta al runtime, no al
     # bundle. La imagen php:8.4-apache NO expande APACHE_DOCUMENT_ROOT en el
