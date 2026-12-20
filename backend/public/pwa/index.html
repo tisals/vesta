@@ -299,6 +299,40 @@
         <h2>Mis programaciones</h2>
         <button class="boton secundario" id="btn-prog-refrescar" type="button">Actualizar</button>
       </div>
+
+      <!-- Filtros: evaluación y fecha. Arriba, para no buscar a ciegas. -->
+      <div class="param-panel">
+        <div class="param-grid">
+          <div class="campo">
+            <label for="f-prog-evaluacion">Evaluación</label>
+            <select id="f-prog-evaluacion">
+              <option value="">Todas las evaluaciones</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="f-prog-desde">Desde</label>
+            <input id="f-prog-desde" type="date">
+          </div>
+          <div class="campo">
+            <label for="f-prog-hasta">Hasta</label>
+            <input id="f-prog-hasta" type="date">
+          </div>
+          <div class="campo cob-accion-celda">
+            <button class="boton secundario" id="btn-prog-limpiar" type="button">Limpiar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dos vistas: lo que hay que hacer hoy, y lo que ya se cerró. -->
+      <div class="subtabs" role="tablist" aria-label="Estado de las programaciones">
+        <button class="subtab" role="tab" id="tab-prog-activas" aria-selected="true" data-vista="activas">
+          Pendientes y en proceso
+        </button>
+        <button class="subtab" role="tab" id="tab-prog-finalizadas" aria-selected="false" data-vista="finalizadas">
+          Finalizados
+        </button>
+      </div>
+
       <div id="prog-eval-resumen" class="prog-eval-resumen" hidden></div>
       <div id="lista-programaciones-cards" class="cards-lista"></div>
     </div>

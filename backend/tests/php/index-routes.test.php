@@ -136,4 +136,22 @@ Prueba::afirmar(
     'la sincronización respeta el alcance de cliente'
 );
 
+/*
+ * El catálogo de evaluaciones se restringe para el psicólogo de campo: solo
+ * las evaluaciones donde tiene programaciones (L39).
+ */
+Prueba::grupo('el catálogo de evaluaciones se restringe al psicólogo de campo');
+
+$posEval = strpos($codigo, "'/api/evaluaciones'");
+$bloqueEval = $posEval === false ? '' : substr($codigo, $posEval, 2200);
+Prueba::afirmar($posEval !== false, 'la ruta /api/evaluaciones existe');
+Prueba::afirmar(
+    str_contains($bloqueEval, 'esPsicologo'),
+    'la ruta distingue al psicólogo de campo'
+);
+Prueba::afirmar(
+    str_contains($bloqueEval, 'listarProgramaciones'),
+    'y lo acota a las evaluaciones donde tiene programaciones'
+);
+
 Prueba::cerrar();

@@ -1183,6 +1183,43 @@ th.ordenable:hover {
   font-size: 0.85rem;
 }
 
+/*
+ * Sub-pestañas dentro de un bloque (las dos vistas de "Mis programaciones").
+ */
+.subtabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--surface-border);
+}
+
+.subtab {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 600;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+
+.subtab[aria-selected="true"] {
+  color: var(--color-principal-oscuro);
+  border-bottom-color: var(--color-principal);
+}
+
+.subtab:focus-visible {
+  outline: 2px solid var(--color-enfasis);
+  outline-offset: -3px;
+}
+
+html[data-tema="oscuro"] .subtab[aria-selected="true"] {
+  color: #2dd4bf;
+  border-bottom-color: #2dd4bf;
+}
+
 .nav-modulos {
   display: flex;
   flex-wrap: wrap;

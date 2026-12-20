@@ -31,6 +31,8 @@ import {
   visibilidadRoles,
   validarSincronizacion,
   formatearResumenSincronizacion,
+  fechaIso,
+  filtrarProgramaciones,
 } from '../../public/pwa/js/app.mjs';
 
 const HREF = 'https://brp.deseguridad.net/';
@@ -414,6 +416,66 @@ test('sin SSO (desarrollo local) el actor es admin y ve Aplicación', () => {
   assert.equal(local.esLider, true);
   assert.equal(local.mostrarAsistencia, true);
   assert.equal(local.sesion, false);
+});
+
+// ------------------------------------------------------------ programaciones --
+test('la fecha de la hoja se pasa a ISO para compararla con el filtro', () => {
+  assert.equal(fechaIso('10/01/2026 08:00'), '2026-01-10');
+  assert.equal(fechaIso('5/3/2026'), '2026-03-05');
+  assert.equal(fechaIso('sin fecha'), null);
+  assert.equal(fechaIso(null), null);
+  assert.equal(fechaIso(''), null);
+});
+
+test('las programaciones se separan en las que hay que hacer y las ya cerradas', () => {
+  const lista = [
+    { id: 'p1', estado: 'Pendiente', fecha: '10/01/2026 08:00', evaluacionId: 'EV1' },
+    { id: 'p2', estado: 'En proceso', fecha: '11/01/2026 08:00', evaluacionId: 'EV1' },
+    { id: 'p3', estado: 'Cerrada', fecha: '12/01/2026 08:00', evaluacionId: 'EV2' },
+  ];
+  assert.deepEqual(
+    filtrarProgramaciones(lista, { vista: 'activas' }).map((p) => p.id),
+    ['p1', 'p2'],
+    'la vista de activas trae pendientes y en proceso',
+  );
+  assert.deepEqual(
+    filtrarProgramaciones(lista, { vista: 'finalizadas' }).map((p) => p.id),
+    ['p3'],
+    'la de finalizadas trae solo las cerradas',
+  );
+  assert.deepEqual(
+    filtrarProgramaciones(lista, {}).map((p) => p.id),
+    ['p1', 'p2'],
+    'sin vista indicada, se muestran las activas',
+  );
+});
+
+test('el filtro por evaluación y por fecha recorta la lista', () => {
+  const lista = [
+    { id: 'p1', estado: 'Pendiente', fecha: '10/01/2026 08:00', evaluacionId: 'EV1' },
+    { id: 'p2', estado: 'Pendiente', fecha: '15/02/2026 08:00', evaluacionId: 'EV2' },
+    { id: 'p3', estado: 'Cerrada', fecha: '20/03/2026 08:00', evaluacionId: 'EV1' },
+  ];
+  assert.deepEqual(
+    filtrarProgramaciones(lista, { vista: 'activas', evaluacion: 'EV1' }).map((p) => p.id),
+    ['p1'],
+    'filtro por evaluación',
+  );
+  assert.deepEqual(
+    filtrarProgramaciones(lista, { vista: 'activas', desde: '2026-01-01', hasta: '2026-01-31' }).map((p) => p.id),
+    ['p1'],
+    'filtro por rango de fechas',
+  );
+  assert.deepEqual(
+    filtrarProgramaciones(lista, { vista: 'finalizadas', desde: '2026-01-01' }).map((p) => p.id),
+    ['p3'],
+    'el filtro de fecha también aplica a las finalizadas',
+  );
+  assert.deepEqual(
+    filtrarProgramaciones(lista, { vista: 'activas', desde: '2026-02-01', hasta: '2026-02-28' }).map((p) => p.id),
+    ['p2'],
+    'una programación fuera del rango no aparece',
+  );
 });
 
 // ------------------------------------------------------------ sincronizar --

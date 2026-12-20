@@ -197,15 +197,45 @@ $router->get('/api/salud', function () use ($factory, $capa, $json, $root): void
 // ------------------------------------------------- la PWA de lectura (BRP) ----
 // Solo lectura: la PWA consulta, no escribe. La escritura sigue siendo AppSheet.
 
-/** Selector de evaluación: qué hay, de qué entidad y con cuánta gente. */
-$router->get('/api/evaluaciones', $protegido(function () use ($capa, $json): void {
+/**
+ * Selector de evaluación: qué hay, de qué entidad y con cuánta gente.
+ *
+ * Para el psicólogo de campo (el que hace las sesiones) el catálogo se
+ * restringe a las evaluaciones donde TIENE programaciones: listarle todas
+ * las del cliente lo metía a medir cobertura de evaluaciones en las que no
+ * trabaja (L39). El cliente y el admin siguen viendo las suyas.
+ */
+$router->get('/api/evaluaciones', $protegido(function () use ($capa, $json, $actor): void {
     try {
         $conexion = $capa();
+        $a = $actor();
         $servicio = new App\EvaluacionesService($conexion);
+        $evaluaciones = $servicio->listar(App\SsoAuth::permitidos());
+
+        if ($a['esPsicologo'] && !$a['esAdmin'] && !$a['esLider']) {
+            $propias = (new App\AsistenciaService($conexion))->listarProgramaciones(
+                (string)$a['email'],
+                false
+            );
+            $ids = [];
+            foreach ($propias['programaciones'] as $p) {
+                $id = trim((string)($p['evaluacionId'] ?? ''));
+                if ($id !== '') {
+                    $ids[$id] = true;
+                }
+            }
+            $evaluaciones = array_values(array_filter(
+                $evaluaciones,
+                static function (array $e) use ($ids): bool {
+                    return isset($ids[(string)($e['id'] ?? '')]);
+                }
+            ));
+        }
+
         $json([
             'ok' => true,
             'fuente' => $conexion->nombre(),
-            'evaluaciones' => $servicio->listar(App\SsoAuth::permitidos()),
+            'evaluaciones' => $evaluaciones,
         ]);
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);

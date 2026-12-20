@@ -394,8 +394,56 @@ export function visibilidadRoles(me) {
   };
 }
 
-// ------------------------------------------------------------------ sincronizar --
+// ------------------------------------------------------------- programaciones --
 
+/**
+ * '10/01/2026 08:00' → '2026-01-10'.
+ *
+ * La hoja trae dd/mm/yyyy y el filtro de fechas usa inputs de tipo date
+ * (yyyy-mm-dd): sin esta traducción no se puede comparar.
+ */
+export function fechaIso(valor) {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(valor ?? '').trim());
+  if (!m) return null;
+  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+/**
+ * Las programaciones que se ven, según la vista y los filtros.
+ *
+ *   vista 'activas'     → pendientes y en proceso (lo que hay que hacer)
+ *   vista 'finalizadas' → las que ya se cerraron (consulta)
+ *
+ * Los filtros son de evaluación y de rango de fechas. Una programación sin
+ * fecha legible no aparece cuando se filtra por fecha: no se inventa.
+ */
+export function filtrarProgramaciones(lista, opciones) {
+  const l = Array.isArray(lista) ? lista : [];
+  const o = opciones && typeof opciones === 'object' ? opciones : {};
+  const vista = o.vista === 'finalizadas' ? 'finalizadas' : 'activas';
+  const evaluacion = String(o.evaluacion ?? '').trim();
+  const desde = String(o.desde ?? '').trim();
+  const hasta = String(o.hasta ?? '').trim();
+
+  return l.filter((p) => {
+    const item = p && typeof p === 'object' ? p : {};
+    const finalizada = String(item.estado ?? '') === 'Cerrada';
+    if (vista === 'activas' && finalizada) return false;
+    if (vista === 'finalizadas' && !finalizada) return false;
+
+    if (evaluacion !== '' && String(item.evaluacionId ?? '') !== evaluacion) return false;
+
+    if (desde !== '' || hasta !== '') {
+      const iso = fechaIso(item.fecha);
+      if (!iso) return false;
+      if (desde !== '' && iso < desde) return false;
+      if (hasta !== '' && iso > hasta) return false;
+    }
+    return true;
+  });
+}
+
+// ------------------------------------------------------------------ sincronizar --
 /**
  * Qué falta para poder sincronizar contra la tabulación.
  *
@@ -455,6 +503,8 @@ function iniciar() {
     alcance: null,
     identidad: null,
     roles: null,
+    progVista: 'activas',
+    progFiltros: { evaluacion: '', desde: '', hasta: '' },
   };
 
   const apiBase = () => resolverApiBase(
@@ -1585,20 +1635,37 @@ function iniciar() {
   function poblarFiltroProgEvaluacion() {
     const sel = $('#f-prog-evaluacion');
     if (!sel) return;
-    const actual = sel.value || estado.evaluacion || '';
+    const actual = sel.value || estado.progFiltros.evaluacion || '';
     sel.textContent = '';
     const todas = document.createElement('option');
     todas.value = '';
     todas.textContent = 'Todas las evaluaciones';
     sel.append(todas);
+
+    /*
+     * Solo las evaluaciones donde este usuario tiene programaciones: el
+     * filtro es del trabajo propio, no del catálogo entero.
+     */
+    const vistas = new Map();
+    for (const p of estado.programaciones || []) {
+      const id = String(p.evaluacionId || '');
+      if (id === '' || vistas.has(id)) continue;
+      const ev = (estado.evaluaciones || []).find((e) => e.id === id);
+      vistas.set(id, [p.cliente, ev && ev.descripcion].filter(Boolean).join(' · ') || id);
+    }
     for (const ev of estado.evaluaciones || []) {
+      if (!vistas.has(ev.id)) continue;
+      vistas.set(ev.id, [ev.entidad, ev.anno, ev.descripcion].filter(Boolean).join(' · ') || ev.id);
+    }
+    for (const [id, etiqueta] of vistas) {
       const op = document.createElement('option');
-      op.value = ev.id;
-      op.textContent = [ev.entidad, ev.anno, ev.descripcion].filter(Boolean).join(' · ') || ev.id;
+      op.value = id;
+      op.textContent = etiqueta;
       sel.append(op);
     }
     if (actual && Array.from(sel.options).some((o) => o.value === actual)) {
       sel.value = actual;
+      estado.progFiltros.evaluacion = actual;
     }
   }
 
@@ -1629,6 +1696,7 @@ function iniciar() {
       btn.textContent = 'Ver programaciones';
       btn.addEventListener('click', () => {
         estado.progEvaluacionId = ev.id;
+        estado.progFiltros.evaluacion = ev.id;
         estado.programaciones = null;
         activar('asistencia');
       });
@@ -1639,11 +1707,12 @@ function iniciar() {
 
   async function cargarProgramaciones() {
     try {
-      const ev = estado.progEvaluacionId || estado.evaluacion || '';
+      const ev = estado.progFiltros.evaluacion || '';
       const datos = await pedir('programaciones', ev ? { evaluacion: ev } : {});
       estado.programaciones = datos.programaciones || [];
       estado.sesionActivaId = datos.sesionActivaId || null;
       ocultarAvisoAsist();
+      poblarFiltroProgEvaluacion();
       pintarProgramaciones();
     } catch (error) {
       mostrarAvisoAsist(error.message, true);
@@ -1687,9 +1756,21 @@ function iniciar() {
     const cont = $('#lista-programaciones-cards');
     if (!cont) return;
     cont.textContent = '';
-    const lista = estado.programaciones || [];
-    if (lista.length === 0) {
+    const todas = estado.programaciones || [];
+    const lista = filtrarProgramaciones(todas, {
+      vista: estado.progVista,
+      evaluacion: estado.progFiltros.evaluacion,
+      desde: estado.progFiltros.desde,
+      hasta: estado.progFiltros.hasta,
+    });
+    if (todas.length === 0) {
       cont.textContent = 'Sin programaciones disponibles.';
+      return;
+    }
+    if (lista.length === 0) {
+      cont.textContent = estado.progVista === 'finalizadas'
+        ? 'No hay programaciones finalizadas con estos filtros.'
+        : 'No hay programaciones pendientes ni en proceso con estos filtros.';
       return;
     }
     for (const p of lista) {
@@ -1897,7 +1978,43 @@ function iniciar() {
     }
   }
 
-  $('#f-prog-evaluacion')?.addEventListener('change', () => cargarProgramaciones());
+  /*
+   * Filtros y vistas de "Mis programaciones".
+   *
+   * El filtro es del lado del navegador: la lista ya viene filtrada por
+   * dueño en el servidor, así que filtrar otra vez no cuesta un request.
+   */
+  $('#f-prog-evaluacion')?.addEventListener('change', (e) => {
+    estado.progFiltros.evaluacion = e.target.value || '';
+    estado.progEvaluacionId = estado.progFiltros.evaluacion;
+    pintarProgramaciones();
+  });
+  for (const sel of ['#f-prog-desde', '#f-prog-hasta']) {
+    $(sel)?.addEventListener('change', (e) => {
+      estado.progFiltros[sel === '#f-prog-desde' ? 'desde' : 'hasta'] = e.target.value || '';
+      pintarProgramaciones();
+    });
+  }
+  $('#btn-prog-limpiar')?.addEventListener('click', () => {
+    estado.progFiltros = { evaluacion: '', desde: '', hasta: '' };
+    estado.progEvaluacionId = '';
+    const sel = $('#f-prog-evaluacion');
+    if (sel) sel.value = '';
+    for (const id of ['#f-prog-desde', '#f-prog-hasta']) {
+      const el = $(id);
+      if (el) el.value = '';
+    }
+    pintarProgramaciones();
+  });
+  for (const tab of document.querySelectorAll('.subtab[data-vista]')) {
+    tab.addEventListener('click', () => {
+      estado.progVista = tab.dataset.vista === 'finalizadas' ? 'finalizadas' : 'activas';
+      for (const otro of document.querySelectorAll('.subtab[data-vista]')) {
+        otro.setAttribute('aria-selected', otro === tab ? 'true' : 'false');
+      }
+      pintarProgramaciones();
+    });
+  }
   $('#btn-prog-refrescar')?.addEventListener('click', () => cargarProgramaciones());
   $('#btn-seguridad-login')?.addEventListener('click', () => {
     window.location.href = construirUrl(apiBase(), 'me', {});
@@ -2245,6 +2362,16 @@ function iniciar() {
     // demás: son de a uno, pero la lista es la que manda.
     for (const tab of document.querySelectorAll('.tab[data-admin="true"]')) {
       tab.hidden = !esAdmin;
+    }
+
+    /*
+     * El psicólogo de campo (el que hace las sesiones) solo ve la cobertura
+     * en el dashboard: los resultados del BRP y las pruebas adicionales son
+     * de la casa y del cliente. El admin, el líder y el cliente sí los ven.
+     */
+    const soloAsistencia = vis.esPsicologo && !vis.esAdmin && !vis.esLider;
+    for (const tab of document.querySelectorAll('.tab[data-tab="resultados"], .tab[data-tab="pruebas"]')) {
+      tab.hidden = soloAsistencia;
     }
 
     /*
