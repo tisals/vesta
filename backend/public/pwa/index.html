@@ -29,10 +29,35 @@
       <button class="insignia" id="btn-tema" type="button" title="Cambiar tema claro/oscuro">🌙 Oscuro</button>
       <span class="insignia" id="insignia-corte" hidden></span>
       <span class="insignia" id="insignia-tabulacion" hidden></span>
-      <span class="usuario" id="usuario-correo" hidden></span>
-      <span class="usuario" id="usuario-rol" hidden></span>
+      <!--
+        Menú de información de la sesión, como en cualquier app: el header
+        queda con lo compacto (estado, tema, refrescar) y adentro van el rol,
+        el correo, las fechas de actualización y salir. Las insignias de
+        estado (notificaciones) se quedan arriba, a la vista.
+      -->
+      <div class="menu-usuario" id="menu-usuario">
+        <button class="avatar" id="btn-usuario" type="button" aria-haspopup="true" aria-expanded="false"
+                title="Información de la sesión" hidden>
+          <span id="usuario-iniciales">?</span>
+        </button>
+        <div class="menu-usuario-panel" id="panel-usuario" role="menu" hidden>
+          <div class="menu-usuario-cab">
+            <p class="menu-usuario-nombre" id="usuario-nombre"></p>
+            <p class="menu-usuario-correo" id="usuario-correo"></p>
+          </div>
+          <div class="menu-usuario-bloque">
+            <span class="rotulo">Rol</span>
+            <strong id="usuario-rol"></strong>
+            <span class="ayuda" id="usuario-rol-detalle"></span>
+          </div>
+          <div class="menu-usuario-bloque">
+            <span class="rotulo">Última actualización</span>
+            <ul class="menu-usuario-fechas" id="usuario-fechas"></ul>
+          </div>
+          <button class="boton secundario" id="btn-salir" type="button" hidden>Cerrar sesión</button>
+        </div>
+      </div>
       <button class="boton icono" id="btn-refrescar" type="button" title="Actualizar datos" aria-label="Actualizar datos">&#8635;</button>
-      <button class="boton" id="btn-salir" type="button" hidden>Salir</button>
     </div>
   </div>
 </header>

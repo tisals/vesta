@@ -443,6 +443,38 @@ export function filtrarProgramaciones(lista, opciones) {
   });
 }
 
+/**
+ * Una fecha para mostrar: acepta ISO ('2026-12-15') y la que trae la hoja
+ * ('15/12/2026'). Si no se entiende, "Sin dato": no se inventa una fecha.
+ */
+export function fechaLegible(valor) {
+  const texto = String(valor ?? '').trim();
+  if (texto === '') return SIN_DATO;
+  if (/^\d{4}-\d{1,2}-\d{1,2}/.test(texto)) return fechaCorta(texto);
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}/.test(texto)) return texto;
+  return SIN_DATO;
+}
+
+/**
+ * Las iniciales del avatar, a partir del nombre o del correo.
+ *
+ * "Jaime Novoa" → "JN"; "direccion.tis@gmail.com" → "D". Nunca inventa: sin
+ * nada, no hay iniciales.
+ */
+export function inicialesDe(valor) {
+  const texto = String(valor ?? '').trim();
+  if (texto === '') return '';
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  if (palabras.length === 0) return '';
+  if (palabras.length === 1) {
+    const palabra = palabras[0];
+    return (palabra[0] || '').toUpperCase();
+  }
+  return (
+    (palabras[0][0] || '') + (palabras[palabras.length - 1][0] || '')
+  ).toUpperCase();
+}
+
 // ------------------------------------------------------------------ sincronizar --
 /**
  * Qué falta para poder sincronizar contra la tabulación.
@@ -505,6 +537,7 @@ function iniciar() {
     roles: null,
     progVista: 'activas',
     progFiltros: { evaluacion: '', desde: '', hasta: '' },
+    fechas: { corte: null, tabulacion: null, cierreRetiros: null, resultados: null },
   };
 
   const apiBase = () => resolverApiBase(
@@ -709,47 +742,82 @@ function iniciar() {
   }
 
   /**
-   * El header muestra quién está conectado y con qué rol.
+   * El menú de usuario: nombre, correo, rol, fechas de actualización y salir.
    *
-   * El rol se muestra aunque no venga: "Sin rol" es información, y sin ella
-   * nadie sabe por qué el menú de Aplicación está apagado (L37).
+   * El header queda con lo compacto (estado, tema, refrescar) y el avatar
+   * abre el resto. "Sin rol" es información: si el CRM no resolvió el rol,
+   * se dice, en vez de dejar el vacío.
    */
   function pintarUsuario(identidad, roles) {
-    const nodo = $('#usuario-correo');
-    const nodoRol = $('#usuario-rol');
+    const botonUsuario = $('#btn-usuario');
     const boton = $('#btn-salir');
-    if (!nodo) return;
     const usuario = identidad?.usuario || {};
     const correo = String(usuario.email || '').trim();
     const nombre = String(usuario.nombre || usuario.name || '').trim();
-    const etiqueta = nombre ? `${nombre} · ${correo}` : correo;
-    if (!etiqueta) {
-      nodo.hidden = true;
-      if (nodoRol) nodoRol.hidden = true;
-      if (boton) boton.hidden = true;
-      return;
-    }
-    nodo.textContent = etiqueta;
-    nodo.title = `Sesión de ${correo}`;
-    nodo.hidden = false;
-    if (boton) boton.hidden = false;
+    const haySesion = correo !== '';
 
-    if (nodoRol) {
-      const rolTexto = String(roles?.rolTexto || '').trim();
-      nodoRol.textContent = rolTexto ? `Rol: ${rolTexto}` : '';
-      nodoRol.hidden = !rolTexto;
-      if (rolTexto) {
-        /* El detalle de dónde salió el rol: sirve para diagnosticar sin
-           meterse al CRM (el rol en la app y el global no siempre coinciden). */
-        const partes = [`Rol en Vesta: ${rolTexto}`];
-        const enLaApp = String(roles?.rolEnLaApp || '').trim();
-        const global = String(roles?.rolGlobal || '').trim();
-        if (enLaApp && enLaApp !== rolTexto) partes.push(`Rol en la app: ${enLaApp}`);
-        if (global && global !== rolTexto) partes.push(`Rol global: ${global}`);
-        if (roles && roles.rolId) partes.push(`id ${roles.rolId}`);
-        nodoRol.title = partes.join(' · ');
-      }
+    if (botonUsuario) {
+      botonUsuario.hidden = !haySesion;
+      const nodo = $('#usuario-iniciales');
+      if (nodo) nodo.textContent = inicialesDe(nombre || correo) || '?';
+      botonUsuario.title = haySesion ? `Sesión de ${nombre || correo}` : 'Sin sesión';
     }
+    if (boton) {
+      boton.hidden = !haySesion;
+    }
+
+    const nodoNombre = $('#usuario-nombre');
+    if (nodoNombre) nodoNombre.textContent = nombre || (haySesion ? 'Sesión sin nombre' : 'Sin sesión');
+    const nodoCorreo = $('#usuario-correo');
+    if (nodoCorreo) nodoCorreo.textContent = correo;
+
+    const rolTexto = String(roles?.rolTexto || '').trim();
+    const nodoRol = $('#usuario-rol');
+    if (nodoRol) nodoRol.textContent = rolTexto || 'Sin rol';
+    const nodoDetalle = $('#usuario-rol-detalle');
+    if (nodoDetalle) {
+      const partes = [];
+      const enLaApp = String(roles?.rolEnLaApp || '').trim();
+      const global = String(roles?.rolGlobal || '').trim();
+      if (enLaApp && enLaApp !== rolTexto) partes.push(`en la app: ${enLaApp}`);
+      if (global && global !== rolTexto) partes.push(`global: ${global}`);
+      nodoDetalle.textContent = partes.join(' · ');
+      nodoDetalle.hidden = partes.length === 0;
+    }
+
+    pintarFechasUsuario();
+  }
+
+  /** Las fechas de actualización del proceso, dentro del menú de usuario. */
+  function pintarFechasUsuario() {
+    const lista = $('#usuario-fechas');
+    if (!lista) return;
+    const fechas = estado.fechas || {};
+    const filas = [
+      ['Corte de asistencia', fechas.corte],
+      ['Tabulación', fechas.tabulacion],
+      ['Cierre de retiros', fechas.cierreRetiros],
+      ['Resultados', fechas.resultados],
+    ];
+    lista.textContent = '';
+    for (const [rotulo, valor] of filas) {
+      const li = document.createElement('li');
+      const nombre = document.createElement('span');
+      nombre.textContent = rotulo;
+      const fecha = document.createElement('span');
+      fecha.className = 'fecha';
+      fecha.textContent = fechaLegible(valor);
+      li.append(nombre, fecha);
+      lista.append(li);
+    }
+  }
+
+  function abrirMenuUsuario(abrir) {
+    const panel = $('#panel-usuario');
+    const boton = $('#btn-usuario');
+    if (!panel) return;
+    panel.hidden = !abrir;
+    if (boton) boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
   }
 
   async function cargarCobertura(refrescar = false) {
@@ -846,6 +914,12 @@ function iniciar() {
 
     marcarInsignia('#insignia-corte', corte ? `corte ${fechaCorta(corte)}` : '');
     $('#pie-fuente').textContent = payload?.fuente ? `Fuente: ${payload.fuente}` : '';
+
+    /* Las fechas del proceso también van al menú de usuario. */
+    estado.fechas.corte = corte || null;
+    estado.fechas.cierreRetiros = vm.estadoProceso.cierreRetiros || null;
+    estado.fechas.resultados = (vm.fuentes && vm.fuentes.resultados && vm.fuentes.resultados.actualizadoEn) || null;
+    pintarFechasUsuario();
 
     pintarHistograma(vm.porDia);
     pintarCiudades(vm.porMunicipio);
@@ -1378,6 +1452,8 @@ function iniciar() {
 
     // La fecha de tabulacion de la fila elegida (la hoja la trae por fila).
     marcarInsignia('#insignia-tabulacion', fila && fila.fecha ? `tabulación ${fila.fecha}` : '');
+    estado.fechas.tabulacion = (fila && fila.fecha) || null;
+    pintarFechasUsuario();
 
     const cobWrap = $('#gauge-cobertura-res');
     if (cobWrap) {
@@ -2016,6 +2092,26 @@ function iniciar() {
     });
   }
   $('#btn-prog-refrescar')?.addEventListener('click', () => cargarProgramaciones());
+
+  /*
+   * Menú de usuario: abre y cierra. Como en cualquier app, se cierra al
+   * hacer click afuera o al presionar Escape.
+   */
+  $('#btn-usuario')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const panel = $('#panel-usuario');
+    abrirMenuUsuario(!!panel && panel.hidden);
+  });
+  document.addEventListener('click', (e) => {
+    const panel = $('#panel-usuario');
+    if (!panel || panel.hidden) return;
+    if (e.target instanceof Node && panel.contains(e.target)) return;
+    if (e.target instanceof Node && e.target.closest && e.target.closest('#btn-usuario')) return;
+    abrirMenuUsuario(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') abrirMenuUsuario(false);
+  });
   $('#btn-seguridad-login')?.addEventListener('click', () => {
     window.location.href = construirUrl(apiBase(), 'me', {});
   });

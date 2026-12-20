@@ -92,3 +92,24 @@ test('el grupo Aplicación se sirve oculto (fail-closed) y Administración tambi
     'el botón Aplicación del menú móvil también se sirve oculto',
   );
 });
+
+test('la información de la sesión vive en un menú desplegable, no en el header', () => {
+  const html = readFileSync(join(raiz, 'index.html'), 'utf8');
+  const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+
+  assert.match(header, /id="btn-usuario"/, 'el header tiene el botón de usuario (avatar)');
+  assert.match(header, /id="panel-usuario"/, 'y su panel desplegable');
+
+  /* El panel lleva lo que el owner pidió: rol, correo, fechas y salir. */
+  const panel = html.slice(html.indexOf('id="panel-usuario"'), html.indexOf('id="panel-usuario"') + 1200);
+  assert.match(panel, /id="usuario-rol"/, 'el rol va en el menú');
+  assert.match(panel, /id="usuario-correo"/, 'el correo va en el menú');
+  assert.match(panel, /id="usuario-fechas"/, 'las fechas de actualización van en el menú');
+  assert.match(panel, /id="btn-salir"/, 'el cierre de sesión va en el menú');
+
+  /* Y el header no los tiene sueltos. */
+  assert.ok(!/id="usuario-correo"[^>]*>\s*<\/span>\s*<span[^>]*id="usuario-rol"/.test(header),
+    'el header no muestra el correo y el rol sueltos');
+  assert.ok(!/id="btn-salir"[^>]*>Salir</.test(header),
+    'el botón de salir no queda en el header');
+});

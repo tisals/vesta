@@ -10,7 +10,7 @@
    la versión fresca; si no, arranca igual desde la copia local.
    ============================================================================ */
 
-const CACHE_NAME = 'brp-lectura-v8';
+const CACHE_NAME = 'brp-lectura-v9';
 
 const SHELL = [
   './index.html',

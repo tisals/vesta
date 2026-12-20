@@ -1220,6 +1220,116 @@ html[data-tema="oscuro"] .subtab[aria-selected="true"] {
   border-bottom-color: #2dd4bf;
 }
 
+/* ------------------------------------------------------- menú de usuario -- */
+.menu-usuario {
+  position: relative;
+}
+
+.avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--surface-border);
+  background: var(--color-principal);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.78rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.avatar:hover {
+  background: var(--color-principal-oscuro);
+}
+
+.avatar:focus-visible {
+  outline: 2px solid var(--color-enfasis);
+  outline-offset: 2px;
+}
+
+.menu-usuario-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: 268px;
+  max-width: 80vw;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.menu-usuario-cab {
+  border-bottom: 1px solid var(--surface-border);
+  padding-bottom: 10px;
+}
+
+.menu-usuario-nombre {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.menu-usuario-correo {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.menu-usuario-bloque {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.menu-usuario-bloque .rotulo {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.menu-usuario-fechas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.menu-usuario-fechas li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.menu-usuario-fechas .fecha {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+html[data-tema="oscuro"] .menu-usuario-panel {
+  background: #22282e;
+  border-color: #2f3740;
+}
+
+html[data-tema="oscuro"] .menu-usuario-cab {
+  border-bottom-color: #2f3740;
+}
+
 .nav-modulos {
   display: flex;
   flex-wrap: wrap;

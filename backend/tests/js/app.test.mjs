@@ -33,6 +33,8 @@ import {
   formatearResumenSincronizacion,
   fechaIso,
   filtrarProgramaciones,
+  inicialesDe,
+  fechaLegible,
 } from '../../public/pwa/js/app.mjs';
 
 const HREF = 'https://brp.deseguridad.net/';
@@ -476,6 +478,24 @@ test('el filtro por evaluación y por fecha recorta la lista', () => {
     ['p2'],
     'una programación fuera del rango no aparece',
   );
+});
+
+// ------------------------------------------------------------ menú de usuario --
+test('las fechas del menú se muestran en el formato que sea', () => {
+  assert.equal(fechaLegible('2026-12-15'), '15/12/2026', 'la fecha ISO se pasa a dd/mm/aaaa');
+  assert.equal(fechaLegible('15/12/2026'), '15/12/2026', 'la fecha de la hoja se deja como está');
+  assert.equal(fechaLegible(''), 'Sin dato');
+  assert.equal(fechaLegible(null), 'Sin dato');
+  assert.equal(fechaLegible('cuando sea'), 'Sin dato', 'una fecha que no se entiende no se inventa');
+});
+
+test('las iniciales del avatar se sacan del nombre o del correo', () => {
+  assert.equal(inicialesDe('Jaime Novoa'), 'JN');
+  assert.equal(inicialesDe('  Ana  María  López '), 'AL');
+  assert.equal(inicialesDe('direccion.tis@gmail.com'), 'D');
+  assert.equal(inicialesDe('Oscár'), 'O');
+  assert.equal(inicialesDe(''), '');
+  assert.equal(inicialesDe(null), '');
 });
 
 // ------------------------------------------------------------ sincronizar --
