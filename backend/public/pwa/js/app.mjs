@@ -546,6 +546,8 @@ function iniciar() {
     progVista: 'activas',
     progFiltros: { evaluacion: '', desde: '', hasta: '' },
     busquedaEmpleados: '',
+    busquedaCerrada: false,
+    campoPsicologo: false,
     fechas: { corte: null, tabulacion: null, cierreRetiros: null, resultados: null },
   };
 
@@ -1952,21 +1954,32 @@ function iniciar() {
     $('#sesion-conteo').textContent = String(det.asistentes ?? 0);
     const abierta = prog.estado === 'En proceso';
     $('#btn-sesion-cerrar').hidden = !abierta;
-    $('#sesion-buscador-wrap').hidden = !abierta;
 
     /*
-     * La lista de pendientes NO se borra: si el psicólogo está buscando, se
-     * refresca (así ve a quién ya asignó y sigue con el siguiente). Antes se
-     * vaciaba y lo sacaba del buscador a la lista de participantes.
+     * El buscador: se conserva como el psicólogo lo dejó (abierto con lo que
+     * estaba buscando, o cerrado para ver la sesión limpia) y, al abrir una
+     * sesión nueva, queda abierto y vacío.
      */
-    if (conservarBusqueda && estado.busquedaEmpleados && abierta) {
-      /* Refresco silencioso: la lista se queda donde está, sin saltos. */
-      buscarEmpleados(estado.busquedaEmpleados, { silencioso: true });
+    if (conservarBusqueda) {
+      const wrap = $('#sesion-buscador-wrap');
+      if (wrap) wrap.hidden = !abierta || estado.busquedaCerrada;
+      const abrirWrap = $('#emp-abrir-busqueda-wrap');
+      if (abrirWrap) abrirWrap.hidden = !(abierta && estado.busquedaCerrada);
+      if (estado.busquedaEmpleados && abierta && !estado.busquedaCerrada) {
+        /* Refresco silencioso: la lista se queda donde está, sin saltos. */
+        buscarEmpleados(estado.busquedaEmpleados, { silencioso: true });
+      }
     } else {
       estado.busquedaEmpleados = '';
+      estado.busquedaCerrada = false;
       const campo = $('#f-emp-buscar');
       if (campo) campo.value = '';
-      $('#emp-resultados').textContent = '';
+      const cont = $('#emp-resultados');
+      if (cont) cont.textContent = '';
+      const wrap = $('#sesion-buscador-wrap');
+      if (wrap) wrap.hidden = !abierta;
+      const abrirWrap = $('#emp-abrir-busqueda-wrap');
+      if (abrirWrap) abrirWrap.hidden = true;
     }
 
     const cont = $('#lista-participantes-cards');
@@ -2271,6 +2284,34 @@ function iniciar() {
     }
   });
 
+  /** Cierra el buscador: la sesión se ve limpia (solo participantes). */
+  function cerrarBusquedaEmpleados() {
+    estado.busquedaCerrada = true;
+    estado.busquedaEmpleados = '';
+    const campo = $('#f-emp-buscar');
+    if (campo) campo.value = '';
+    const cont = $('#emp-resultados');
+    if (cont) cont.textContent = '';
+    const wrap = $('#sesion-buscador-wrap');
+    if (wrap) wrap.hidden = true;
+    const abrirWrap = $('#emp-abrir-busqueda-wrap');
+    if (abrirWrap) abrirWrap.hidden = false;
+  }
+
+  /** Vuelve a abrir el buscador. */
+  function abrirBusquedaEmpleados() {
+    estado.busquedaCerrada = false;
+    const wrap = $('#sesion-buscador-wrap');
+    if (wrap) wrap.hidden = false;
+    const abrirWrap = $('#emp-abrir-busqueda-wrap');
+    if (abrirWrap) abrirWrap.hidden = true;
+    const campo = $('#f-emp-buscar');
+    if (campo) campo.focus();
+  }
+
+  $('#btn-emp-cerrar-busqueda')?.addEventListener('click', cerrarBusquedaEmpleados);
+  $('#btn-emp-abrir-busqueda')?.addEventListener('click', abrirBusquedaEmpleados);
+
   $('#btn-exportar-faltantes')?.addEventListener('click', () => {
     if (!estado.evaluacion) return;
     window.location.href = urlFaltantesCsv();
@@ -2518,6 +2559,17 @@ function iniciar() {
     }
 
     /*
+     * El psicólogo de campo (el que hace las sesiones) NO ve el Dashboard:
+     * es el del cliente, del líder y del admin (L43). Él trabaja con sus
+     * programaciones, nada más.
+     */
+    const campoPsicologo = vis.esPsicologo && !vis.esAdmin && !vis.esLider;
+    estado.campoPsicologo = campoPsicologo;
+    for (const el of document.querySelectorAll('[data-grupo="dashboard"], .nav-raiz-btn[data-modulo="dashboard"]')) {
+      el.hidden = campoPsicologo;
+    }
+
+    /*
      * El psicólogo de campo (el que hace las sesiones) solo ve la cobertura
      * en el dashboard: los resultados del BRP y las pruebas adicionales son
      * de la casa y del cliente. El admin, el líder y el cliente sí los ven.
@@ -2529,8 +2581,7 @@ function iniciar() {
 
     /*
      * Si la pestaña activa (o el hash de entrada) está oculta —porque es de
-     * admin o porque su grupo no se muestra—, volver a Cobertura para no
-     * quedar en un panel sin menú.
+     * admin, porque su grupo no se muestra—, ir a la PRIMERA que se vea.
      */
     const tabActivo = document.querySelector('.tab[aria-selected="true"]');
     const grupoActivo = tabActivo && tabActivo.closest('.nav-grupo');
@@ -2538,7 +2589,12 @@ function iniciar() {
     if (tabActivo && (tabActivo.hidden || grupoOculto)) {
       const navEl = document.querySelector('.tabs');
       if (navEl && navEl.dataset.modulo === 'asistencia') delete navEl.dataset.modulo;
-      activar('cobertura');
+      const primera = tabs.find((t) => {
+        if (t.hidden) return false;
+        const grupo = t.closest('.nav-grupo');
+        return !grupo || !grupo.hidden;
+      });
+      activar(primera ? primera.dataset.tab : 'cobertura');
     }
   }
 
@@ -2548,7 +2604,16 @@ function iniciar() {
       await aplicarVisibilidadRoles();
       await cargarEvaluaciones();
       estado.filtros = leerFiltros();
-      await Promise.all([cargarCobertura(), cargarResultados()]);
+      /*
+       * El psicólogo de campo no ve el Dashboard: no tiene sentido pagar la
+       * lectura de la pestaña `resultados` (148 columnas) para una pantalla
+       * que no va a ver. La cobertura sí se lee: de ahí sale la fecha de corte.
+       */
+      const promesas = [cargarCobertura()];
+      if (!estado.campoPsicologo) {
+        promesas.push(cargarResultados());
+      }
+      await Promise.all(promesas);
     } catch (error) {
       mostrarAviso(error.message, true);
     }

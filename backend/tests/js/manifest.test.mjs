@@ -122,3 +122,9 @@ test('el atributo hidden gana: nada se muestra aunque tenga display', () => {
     'sin esto, un panel con display: flex queda siempre visible (el menú de usuario abierto solo)',
   );
 });
+
+test('el buscador de la sesión se puede cerrar y volver a abrir', () => {
+  const html = readFileSync(join(raiz, 'index.html'), 'utf8');
+  assert.match(html, /id="btn-emp-cerrar-busqueda"/, 'hay botón para cerrar la búsqueda');
+  assert.match(html, /id="btn-emp-abrir-busqueda"/, 'y uno para volver a abrirla');
+});

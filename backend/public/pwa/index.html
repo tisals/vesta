@@ -385,6 +385,9 @@
           <div class="campo cob-accion-celda">
             <button class="boton secundario" id="btn-emp-nuevo-toggle" type="button">+ Nuevo</button>
           </div>
+          <div class="campo cob-accion-celda">
+            <button class="boton secundario" id="btn-emp-cerrar-busqueda" type="button">Cerrar búsqueda</button>
+          </div>
         </div>
         <div id="emp-nuevo-form" class="param-grid" hidden>
           <div class="campo">
@@ -408,6 +411,11 @@
           </div>
         </div>
         <div id="emp-resultados" class="emp-resultados"></div>
+      </div>
+
+      <!-- Abrir de nuevo el buscador, cuando el psicólogo lo cerró. -->
+      <div id="emp-abrir-busqueda-wrap" hidden>
+        <button class="boton secundario" id="btn-emp-abrir-busqueda" type="button">+ Buscar participantes</button>
       </div>
 
       <h3>Participantes registrados (<span id="sesion-conteo">0</span>)</h3>

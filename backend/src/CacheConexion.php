@@ -60,12 +60,18 @@ final class CacheConexion implements ConnectionLayer
      * esto, el snapshot viejo (que vive TTL segundos) esconde lo nuevo y los
      * filtros de la PWA siguen mostrando los grupos de antes.
      *
+     * Con `$tab` borra SOLO ese snapshot. Importa: al asignar un participante
+     * se escribe en `Asistencias`, y purgar todo obligaba a releer del Google
+     * `Empleados` (4.519 filas) para el siguiente searched: la búsqueda que
+     * sigue a una asignación pasaba de 140 ms a 1,5 s.
+     *
      * @return int cuántos snapshots se borraron.
      */
-    public function purgar(): int
+    public function purgar(?string $tab = null): int
     {
+        $patron = $tab === null ? '*.json' : self::slug($tab) . '-*.json';
         $borrados = 0;
-        foreach (glob($this->dir . '/*.json') ?: [] as $archivo) {
+        foreach (glob($this->dir . '/' . $patron) ?: [] as $archivo) {
             if (@unlink($archivo)) {
                 $borrados++;
             }
@@ -74,7 +80,7 @@ final class CacheConexion implements ConnectionLayer
     }
 
     /**
-     * Agrega varias filas de una vez (un solo pedido) y purga la caché.
+     * Agrega varias filas de una vez (un solo pedido) y purga esa pestaña.
      *
      * @param string[][] $filas
      */
@@ -85,7 +91,7 @@ final class CacheConexion implements ConnectionLayer
         }
         if (method_exists($this->interna, 'agregarFilas')) {
             $this->interna->agregarFilas($tab, $filas);
-            $this->purgar();
+            $this->purgar($tab);
             return;
         }
         foreach ($filas as $fila) {
@@ -94,7 +100,7 @@ final class CacheConexion implements ConnectionLayer
     }
 
     /**
-     * Actualiza varias filas de una vez (un solo pedido) y purga la caché.
+     * Actualiza varias filas de una vez (un solo pedido) y purga esa pestaña.
      *
      * @param array<int, array{indice:int, fila:string[]}> $cambios
      */
@@ -105,7 +111,7 @@ final class CacheConexion implements ConnectionLayer
         }
         if (method_exists($this->interna, 'actualizarFilas')) {
             $this->interna->actualizarFilas($tab, $cambios);
-            $this->purgar();
+            $this->purgar($tab);
             return;
         }
         foreach ($cambios as $cambio) {
@@ -118,7 +124,7 @@ final class CacheConexion implements ConnectionLayer
     {
         if (method_exists($this->interna, 'agregarFila')) {
             $this->interna->agregarFila($tab, $fila);
-            $this->purgar();
+            $this->purgar($tab);
         }
     }
 
@@ -127,7 +133,7 @@ final class CacheConexion implements ConnectionLayer
     {
         if (method_exists($this->interna, 'actualizarFila')) {
             $this->interna->actualizarFila($tab, $indiceFilaBase0, $fila);
-            $this->purgar();
+            $this->purgar($tab);
         }
     }
 
@@ -135,7 +141,7 @@ final class CacheConexion implements ConnectionLayer
     {
         if (method_exists($this->interna, 'eliminarFila')) {
             $this->interna->eliminarFila($tab, $indiceFilaBase0);
-            $this->purgar();
+            $this->purgar($tab);
         }
     }
 

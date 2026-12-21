@@ -193,6 +193,24 @@ Prueba::igual(0, count(glob($dir . '/*.json')), 'y no queda ningun snapshot en d
 $cache->leer('Empleados');
 Prueba::igual($antes + 1, $interna->lecturas, 'despues de purgar, la lectura va a la fuente');
 
+/*
+ * Purgar UNA pestaña: al asignar un participante se escribe en Asistencias y
+ * no tiene que invalidar Empleados (4.519 filas). Purgar todo obligaba a
+ * releer del Google lo que no habia cambiado, y la busqueda que seguia a la
+ * asignacion pasaba de 140 ms a 1,5 s.
+ */
+$cache->leer('Empleados');
+$cache->leer('Asistencias');
+Prueba::igual(2, count(glob($dir . '/*.json')), 'hay un snapshot por pestaña');
+$lecturasAntes = $interna->lecturas;
+$cache->purgar('Asistencias');
+Prueba::igual(1, count(glob($dir . '/*.json')), 'purgar una pestaña deja la otra');
+Prueba::contiene('empleados-', implode(',', glob($dir . '/*.json')), 'la que queda es la de Empleados');
+$cache->leer('Empleados');
+Prueba::igual($lecturasAntes, $interna->lecturas, 'Empleados sigue en la caché: no se relee');
+$cache->leer('Asistencias');
+Prueba::igual($lecturasAntes + 1, $interna->lecturas, 'Asistencias sí se relee (cambió)');
+
 foreach (glob($dir . '/*.json') ?: [] as $f) {
     unlink($f);
 }
