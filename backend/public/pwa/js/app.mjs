@@ -1960,7 +1960,8 @@ function iniciar() {
      * vaciaba y lo sacaba del buscador a la lista de participantes.
      */
     if (conservarBusqueda && estado.busquedaEmpleados && abierta) {
-      buscarEmpleados(estado.busquedaEmpleados, { enfocar: true });
+      /* Refresco silencioso: la lista se queda donde está, sin saltos. */
+      buscarEmpleados(estado.busquedaEmpleados, { silencioso: true });
     } else {
       estado.busquedaEmpleados = '';
       const campo = $('#f-emp-buscar');
@@ -2193,14 +2194,18 @@ function iniciar() {
    * ver a quién ya se asignó) y el psicólogo sigue en el buscador.
    *
    * @param {string} q  lo que se busca
-   * @param {{enfocar?:boolean}} opciones  `enfocar` deja el buscador a la
-   *        vista (se usa al asignar: el siguiente nombre se escribe ahí).
+   * @param {{silencioso?:boolean}} opciones  `silencioso` no pone el cartel
+   *        "Buscando…": en un refresco, vaciar la lista un instante mueve la
+   *        página y el psychologist pierde el lugar (la lista se queda como
+   *        está hasta que llega la nueva).
    */
   async function buscarEmpleados(q, opciones = {}) {
     const prog = estado.sesionActual?.programacion;
     if (!prog) return;
     const cont = $('#emp-resultados');
-    if (cont) cont.textContent = 'Buscando…';
+    if (cont && !opciones.silencioso) {
+      cont.textContent = 'Buscando…';
+    }
     try {
       const datos = await pedir('empleados/buscar', {
         evaluacion: prog.evaluacionId || estado.evaluacion || '',
@@ -2209,9 +2214,6 @@ function iniciar() {
       });
       estado.busquedaEmpleados = q;
       pintarResultadosEmpleados(datos.empleados || [], prog);
-      if (opciones.enfocar && cont) {
-        cont.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
     } catch (e) {
       if (cont) cont.textContent = e.message;
     }
