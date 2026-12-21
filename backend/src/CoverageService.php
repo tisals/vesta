@@ -410,6 +410,8 @@ final class CoverageService
                 'id' => $id,
                 'evaluacion_id' => $par['evaluacion_id'] ?? self::campo($fila, $idx, 'evaluacion_id'),
                 'estado' => self::campo($fila, $idx, 'estado'),
+                'cedula' => self::campo($fila, $idx, 'cedula'),
+                'nombre_completo' => self::campo($fila, $idx, 'nombre_completo'),
                 'entidad' => self::campo($fila, $idx, 'entidad'),
                 'area_1' => self::campo($fila, $idx, 'area_1'),
                 'area_2' => self::campo($fila, $idx, 'area_2'),
@@ -580,7 +582,10 @@ final class CoverageService
         $grupoBuscado = trim((string)($filtros['grupo'] ?? ''));
 
         $lineas = [];
-        $encabezado = ['id', 'entidad', 'ciudad', 'region', 'area_1', 'area_2', 'area_3', 'area_4', 'cargo', 'forma'];
+        $encabezado = [
+            'id', 'cedula', 'nombre_completo', 'entidad', 'ciudad', 'region',
+            'area_1', 'area_2', 'area_3', 'area_4', 'cargo', 'forma',
+        ];
         $lineas[] = self::filaCsv($encabezado);
 
         foreach ($this->leerEmpleados() as $empleado) {
@@ -601,6 +606,8 @@ final class CoverageService
             }
             $lineas[] = self::filaCsv([
                 $empleado['id'],
+                $empleado['cedula'],
+                $empleado['nombre_completo'],
                 $empleado['entidad'],
                 $empleado['ciudad'],
                 $empleado['region'],

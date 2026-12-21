@@ -18,8 +18,9 @@ use App\CoverageService;
 use App\EvaluacionesService;
 
 const ENC_EMPLEADOS_F = [
-    'id', 'Cedula', 'Nombre_completo', 'Desc_Cargo', 'Entidad', 'Area_1', 'Area_2',
-    'Region', 'Ciudad', 'Forma', 'evaluacion_id', 'Estado',
+    'id', 'Cedula', 'Nombre_completo', 'Nombre_1', 'Nombre_2', 'Apellido_1', 'Apellido_2',
+    'Desc_Cargo', 'Entidad', 'Area_1', 'Area_2', 'Area_3', 'Area_4', 'Region', 'Ciudad',
+    'Sede', 'Forma', 'evaluacion_id', 'Estado',
 ];
 
 const ENC_EVAL_F = ['id', 'Medicion', 'id_company', 'anno', 'descripcion', 'Estado', 'Meta'];
@@ -38,12 +39,12 @@ function conexionFaltantes(array $evaluaciones = null): ConexionEnMemoria
         'Empleados' => [
             'encabezado' => ENC_EMPLEADOS_F,
             'filas' => [
-                ['EV-1-1001', '1001', 'NOMBRE A1', 'CARGO 1', 'AvVillas', 'Vicepresidencia Comercial', 'Comercialización', 'Norte', '11001', 'A', 'EV-1', '1'],
-                ['EV-1-1002', '1002', 'NOMBRE A2', 'CARGO 2', 'AvVillas', 'Vicepresidencia Comercial', 'Comercialización', 'Norte', '5001', 'A', 'EV-1', '1'],
-                ['EV-1-1003', '1003', 'NOMBRE A3', 'CARGO 3', 'AvVillas', 'VP de Riesgos', 'Riesgos', 'Norte', '11001', 'B', 'EV-1', '1'],
-                ['EV-1-1004', '1004', 'NOMBRE A4', 'CARGO 4', 'AvVillas', 'VP de Riesgos', 'Riesgos', 'Norte', '', 'A', 'EV-1', '1'],
-                ['EV-1-1005', '1005', 'NOMBRE A5', 'CARGO 5', 'AvVillas', 'VP de Riesgos', 'Riesgos', 'Norte', '11001', 'A', 'EV-1', '1'],
-                ['EV-1-1006', '1006', 'NOMBRE A6', 'CARGO 6', 'AvVillas', 'VP de Riesgos', 'Riesgos', 'Norte', '11001', 'A', 'EV-1', '2'],
+                ['EV-1-1001', '1001', 'ANA MARIA PEREZ', 'ANA', 'MARIA', 'PEREZ', 'GOMEZ', 'CARGO 1', 'AvVillas', 'Vicepresidencia Comercial', 'Comercialización', 'Área 3 A1', 'Área 4 A1', 'Norte', '11001', 'Sede Norte', 'A', 'EV-1', '1'],
+                ['EV-1-1002', '1002', 'LUIS CARLOS DIAZ', 'LUIS', 'CARLOS', 'DIAZ', '', 'CARGO 2', 'AvVillas', 'Vicepresidencia Comercial', 'Comercialización', 'Área 3 A2', 'Área 4 A2', 'Norte', '5001', 'Sede Sur', 'A', 'EV-1', '1'],
+                ['EV-1-1003', '1003', 'NOMBRE A3', 'NOMBRE', '', 'APELLIDO', '', 'CARGO 3', 'AvVillas', 'VP de Riesgos', 'Riesgos', '', '', 'Norte', '11001', '', 'B', 'EV-1', '1'],
+                ['EV-1-1004', '1004', 'NOMBRE A4', 'NOMBRE', '', 'APELLIDO', '', 'CARGO 4', 'AvVillas', 'VP de Riesgos', 'Riesgos', '', '', 'Norte', '', '', 'A', 'EV-1', '1'],
+                ['EV-1-1005', '1005', 'NOMBRE A5', 'NOMBRE', '', 'APELLIDO', '', 'CARGO 5', 'AvVillas', 'VP de Riesgos', 'Riesgos', '', '', 'Norte', '11001', '', 'A', 'EV-1', '1'],
+                ['EV-1-1006', '1006', 'NOMBRE A6', 'NOMBRE', '', 'APELLIDO', '', 'CARGO 6', 'AvVillas', 'VP de Riesgos', 'Riesgos', '', '', 'Norte', '11001', '', 'A', 'EV-1', '2'],
             ],
         ],
         'Asistencias' => [
@@ -78,6 +79,20 @@ function idsDelCsv(string $csv): array
     return $ids;
 }
 
+/** Filas del CSV como mapas encabezado → valor (sin el BOM). */
+function filasDelCsv(string $csv): array
+{
+    $lineas = array_values(array_filter(explode("\r\n", $csv), static fn(string $l): bool => trim($l) !== ''));
+    $lineas[0] = str_replace("\xEF\xBB\xBF", '', $lineas[0]);
+    $encabezado = str_getcsv($lineas[0], ',', '"', '');
+    $filas = [];
+    foreach (array_slice($lineas, 1) as $linea) {
+        $valores = str_getcsv($linea, ',', '"', '');
+        $filas[] = array_combine($encabezado, $valores) ?: [];
+    }
+    return $filas;
+}
+
 Prueba::grupo('el CSV de faltantes');
 
 $servicio = new CoverageService(conexionFaltantes());
@@ -85,15 +100,28 @@ $csv = $servicio->faltantesCsv('EV-1');
 
 Prueba::afirmar(str_starts_with($csv, "\xEF\xBB\xBF"), 'arranca con BOM UTF-8 (Excel lo abre bien)');
 Prueba::igual(
-    '"id","entidad","ciudad","region","area_1","area_2","area_3","area_4","cargo","forma"',
+    '"id","cedula","nombre_completo","entidad","ciudad","region","area_1","area_2","area_3","area_4","cargo","forma"',
     trim(str_replace("\xEF\xBB\xBF", '', explode("\r\n", $csv)[0] ?? '')),
-    'el encabezado es el esperado'
+    'el encabezado trae cédula y nombre completo (nombres y apellidos) además de cargo y áreas'
 );
 Prueba::igual(
     ['EV-1-1001', 'EV-1-1002', 'EV-1-1003', 'EV-1-1004'],
     idsDelCsv($csv),
     'trae a los activos sin asistencia y a nadie más (ni el que ya asistió, ni el inactivo)'
 );
+
+Prueba::grupo('el CSV de faltantes trae los datos de la persona');
+
+$filas = filasDelCsv($csv);
+$primera = $filas[0] ?? [];
+Prueba::igual('1001', $primera['cedula'] ?? null, 'cédula');
+Prueba::igual('ANA MARIA PEREZ', $primera['nombre_completo'] ?? null, 'nombre completo (nombres y apellidos)');
+Prueba::igual('CARGO 1', $primera['cargo'] ?? null, 'cargo');
+Prueba::igual('Vicepresidencia Comercial', $primera['area_1'] ?? null, 'área 1');
+Prueba::igual('Comercialización', $primera['area_2'] ?? null, 'área 2');
+Prueba::igual('Área 3 A1', $primera['area_3'] ?? null, 'área 3');
+Prueba::igual('Área 4 A1', $primera['area_4'] ?? null, 'área 4');
+Prueba::igual('11001', $primera['ciudad'] ?? null, 'ciudad');
 
 Prueba::grupo('el filtro por grupo no se rompe');
 
