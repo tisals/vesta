@@ -545,6 +545,7 @@ function iniciar() {
     roles: null,
     progVista: 'activas',
     progFiltros: { evaluacion: '', desde: '', hasta: '' },
+    busquedaEmpleados: '',
     fechas: { corte: null, tabulacion: null, cierreRetiros: null, resultados: null },
   };
 
@@ -1938,7 +1939,8 @@ function iniciar() {
     }
   }
 
-  function mostrarSesion(det) {
+  function mostrarSesion(det, opciones = {}) {
+    const conservarBusqueda = opciones.conservarBusqueda === true;
     estado.sesionActual = det;
     const prog = det.programacion;
     $('#bloque-programaciones').hidden = true;
@@ -1951,7 +1953,20 @@ function iniciar() {
     const abierta = prog.estado === 'En proceso';
     $('#btn-sesion-cerrar').hidden = !abierta;
     $('#sesion-buscador-wrap').hidden = !abierta;
-    $('#emp-resultados').textContent = '';
+
+    /*
+     * La lista de pendientes NO se borra: si el psicólogo está buscando, se
+     * refresca (así ve a quién ya asignó y sigue con el siguiente). Antes se
+     * vaciaba y lo sacaba del buscador a la lista de participantes.
+     */
+    if (conservarBusqueda && estado.busquedaEmpleados && abierta) {
+      buscarEmpleados(estado.busquedaEmpleados, { enfocar: true });
+    } else {
+      estado.busquedaEmpleados = '';
+      const campo = $('#f-emp-buscar');
+      if (campo) campo.value = '';
+      $('#emp-resultados').textContent = '';
+    }
 
     const cont = $('#lista-participantes-cards');
     cont.textContent = '';
@@ -2005,7 +2020,7 @@ function iniciar() {
               empleadoId: part.empleadoId,
               accion: 'no_asistio',
             });
-            mostrarSesion(nuevo);
+            mostrarSesion(nuevo, { conservarBusqueda: true });
           } catch (e) {
             mostrarAvisoAsist(e.message, true);
           }
@@ -2023,7 +2038,7 @@ function iniciar() {
               empleadoId: part.empleadoId,
               accion: 'no_diligencia',
             });
-            mostrarSesion(nuevo);
+            mostrarSesion(nuevo, { conservarBusqueda: true });
           } catch (e) {
             mostrarAvisoAsist(e.message, true);
           }
@@ -2048,7 +2063,7 @@ function iniciar() {
                 empleadoId: part.empleadoId,
                 accion: 'aplico',
               });
-              mostrarSesion(nuevo);
+              mostrarSesion(nuevo, { conservarBusqueda: true });
             } catch (e) {
               mostrarAvisoAsist(e.message, true);
             }
@@ -2164,61 +2179,93 @@ function iniciar() {
       if ($('#n-emp-nombre')) $('#n-emp-nombre').value = '';
       if ($('#n-emp-cargo')) $('#n-emp-cargo').value = '';
       ocultarAvisoAsist();
-      mostrarSesion(nuevo);
+      /* Sigue en el buscador: puede seguir agregando gente a la sesión. */
+      mostrarSesion(nuevo, { conservarBusqueda: true });
     } catch (e) {
       mostrarAvisoAsist(e.message, true);
     }
   });
 
-  $('#btn-emp-buscar')?.addEventListener('click', async () => {
+  /**
+   * Busca empleados pendientes de la sesión abierta.
+   *
+   * Se puede volver a llamar después de asignar: la lista se refresca (para
+   * ver a quién ya se asignó) y el psicólogo sigue en el buscador.
+   *
+   * @param {string} q  lo que se busca
+   * @param {{enfocar?:boolean}} opciones  `enfocar` deja el buscador a la
+   *        vista (se usa al asignar: el siguiente nombre se escribe ahí).
+   */
+  async function buscarEmpleados(q, opciones = {}) {
     const prog = estado.sesionActual?.programacion;
     if (!prog) return;
-    const q = ($('#f-emp-buscar')?.value || '').trim();
     const cont = $('#emp-resultados');
-    cont.textContent = 'Buscando…';
+    if (cont) cont.textContent = 'Buscando…';
     try {
       const datos = await pedir('empleados/buscar', {
         evaluacion: prog.evaluacionId || estado.evaluacion || '',
         programacion: prog.id,
         q,
       });
-      cont.textContent = '';
-      for (const emp of datos.empleados || []) {
-        const fila = document.createElement('div');
-        fila.className = 'emp-item';
-        const info = document.createElement('span');
-        info.textContent = `${emp.nombre} (${emp.cedula}) · ${emp.cargo}`;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'boton';
-        if (emp.yaRegistrado) {
-          btn.textContent = 'Ya registrado';
-          btn.disabled = true;
-        } else if (emp.enOtraSesion) {
-          btn.textContent = 'En otra sesión';
-          btn.disabled = true;
-        } else {
-          btn.textContent = 'Asignar';
-          btn.addEventListener('click', async () => {
-            try {
-              const nuevo = await enviar('asistencias/asignar', {
-                programacionId: prog.id,
-                empleadoId: emp.id,
-              });
-              mostrarSesion(nuevo);
-            } catch (e) {
-              mostrarAvisoAsist(e.message, true);
-            }
-          });
-        }
-        fila.append(info, btn);
-        cont.append(fila);
-      }
-      if ((datos.empleados || []).length === 0) {
-        cont.textContent = 'Sin coincidencias.';
+      estado.busquedaEmpleados = q;
+      pintarResultadosEmpleados(datos.empleados || [], prog);
+      if (opciones.enfocar && cont) {
+        cont.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     } catch (e) {
-      cont.textContent = e.message;
+      if (cont) cont.textContent = e.message;
+    }
+  }
+
+  /** Los resultados de la búsqueda, con el botón de asignar. */
+  function pintarResultadosEmpleados(lista, prog) {
+    const cont = $('#emp-resultados');
+    if (!cont) return;
+    cont.textContent = '';
+    for (const emp of lista) {
+      const fila = document.createElement('div');
+      fila.className = 'emp-item';
+      const info = document.createElement('span');
+      info.textContent = `${emp.nombre} (${emp.cedula}) · ${emp.cargo}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'boton';
+      if (emp.yaRegistrado) {
+        btn.textContent = 'Ya registrado';
+        btn.disabled = true;
+      } else if (emp.enOtraSesion) {
+        btn.textContent = 'En otra sesión';
+        btn.disabled = true;
+      } else {
+        btn.textContent = 'Asignar';
+        btn.addEventListener('click', async () => {
+          try {
+            const nuevo = await enviar('asistencias/asignar', {
+              programacionId: prog.id,
+              empleadoId: emp.id,
+            });
+            /* Se conserva la búsqueda: el psicólogo sigue en el buscador. */
+            mostrarSesion(nuevo, { conservarBusqueda: true });
+          } catch (e) {
+            mostrarAvisoAsist(e.message, true);
+          }
+        });
+      }
+      fila.append(info, btn);
+      cont.append(fila);
+    }
+    if (lista.length === 0) {
+      cont.textContent = 'Sin coincidencias.';
+    }
+  }
+
+  $('#btn-emp-buscar')?.addEventListener('click', () => {
+    buscarEmpleados(($('#f-emp-buscar')?.value || '').trim());
+  });
+  $('#f-emp-buscar')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      buscarEmpleados(($('#f-emp-buscar')?.value || '').trim());
     }
   });
 
