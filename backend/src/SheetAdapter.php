@@ -57,19 +57,36 @@ final class SheetAdapter implements ConnectionLayer
     {
         $this->exigirId();
 
-        if (!in_array($tab, $this->tabs(), true)) {
-            throw new \RuntimeException(
-                "La pestaña '{$tab}' no existe en la hoja. Disponibles: " . implode(', ', $this->tabs())
-            );
-        }
-
         /* El nombre va entre comillas simples; una comilla interna se duplica. */
         $rango = "'" . str_replace("'", "''", $tab) . "'";
-        $respuesta = $this->servicio()->spreadsheets_values->get(
-            $this->spreadsheetId,
-            $rango,
-            ['valueRenderOption' => 'FORMATTED_VALUE']
-        );
+        try {
+            $respuesta = $this->servicio()->spreadsheets_values->get(
+                $this->spreadsheetId,
+                $rango,
+                ['valueRenderOption' => 'FORMATTED_VALUE']
+            );
+        } catch (\Throwable $e) {
+            /*
+             * Sin pedido de metadatos antes de leer: `spreadsheets.get()` para
+             * validar la pestaña costaba ~220 ms en CADA lectura fría, además
+             * del values.get. Google ya contesta que la pestaña no existe;
+             * recién en ese error se consulta la lista para el mensaje.
+             */
+            $titulos = null;
+            try {
+                $titulos = $this->tabs();
+            } catch (\Throwable) {
+                $titulos = null;
+            }
+            if ($titulos !== null && !in_array($tab, $titulos, true)) {
+                throw new \RuntimeException(
+                    "La pestaña '{$tab}' no existe en la hoja. Disponibles: " . implode(', ', $titulos),
+                    0,
+                    $e
+                );
+            }
+            throw $e;
+        }
 
         $valores = $respuesta->getValues() ?: [];
         if (!$valores) {

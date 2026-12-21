@@ -16,6 +16,18 @@ final class CacheConexion implements ConnectionLayer
 {
     private ?array $tabs = null;
 
+    /**
+     * Lo ya leído en ESTE request (por pestaña).
+     *
+     * Un mismo request pide la misma pestaña varias veces (el `asignar` lee
+     * `Empleados` dos veces y `Programaciones` tres): sin esto se decodificaba
+     * de nuevo el JSON en cada lectura (1,4 MB y 15 ms por vuelta). Vive solo
+     * lo que dura la instancia: una por request.
+     *
+     * @var array<string, array{encabezado: string[], filas: array<int, string[]>}>
+     */
+    private array $memoria = [];
+
     public function __construct(
         private ConnectionLayer $interna,
         private string $dir,
@@ -38,19 +50,23 @@ final class CacheConexion implements ConnectionLayer
 
     public function leer(string $tab): array
     {
+        if (isset($this->memoria[$tab])) {
+            return $this->memoria[$tab];
+        }
+
         $slug = self::slug($tab);
         $archivo = $this->masReciente($slug);
 
         if ($archivo !== null && (time() - (int)filemtime($archivo)) < $this->ttl) {
             $json = json_decode((string)file_get_contents($archivo), true);
             if (is_array($json) && isset($json['encabezado'], $json['filas'])) {
-                return ['encabezado' => $json['encabezado'], 'filas' => $json['filas']];
+                return $this->memoria[$tab] = ['encabezado' => $json['encabezado'], 'filas' => $json['filas']];
             }
         }
 
         $datos = $this->interna->leer($tab);
         $this->guardar($slug, $tab, $datos);
-        return $datos;
+        return $this->memoria[$tab] = $datos;
     }
 
     /**
@@ -69,6 +85,11 @@ final class CacheConexion implements ConnectionLayer
      */
     public function purgar(?string $tab = null): int
     {
+        if ($tab === null) {
+            $this->memoria = [];
+        } else {
+            unset($this->memoria[$tab]);
+        }
         $patron = $tab === null ? '*.json' : self::slug($tab) . '-*.json';
         $borrados = 0;
         foreach (glob($this->dir . '/' . $patron) ?: [] as $archivo) {
@@ -183,6 +204,7 @@ final class CacheConexion implements ConnectionLayer
             $existentes[] = array_values($fila);
         }
         $this->escribirSnapshot($slug, $tab, $encabezado, $existentes, $archivo);
+        $this->memoria[$tab] = ['encabezado' => $encabezado, 'filas' => $existentes];
         return true;
     }
 
@@ -212,6 +234,7 @@ final class CacheConexion implements ConnectionLayer
             $filas[$i] = array_values($cambio['fila']);
         }
         $this->escribirSnapshot($slug, $tab, $encabezado, $filas, $archivo);
+        $this->memoria[$tab] = ['encabezado' => $encabezado, 'filas' => $filas];
         return true;
     }
 
