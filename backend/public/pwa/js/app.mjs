@@ -296,6 +296,40 @@ export function etiquetaCiudad(fila) {
   return fila.nombre || SIN_CIUDAD;
 }
 
+/**
+ * Totales A/B para el detalle de los indicadores.
+ *
+ * La tabla por ciudad es UNA fila por ciudad (la Forma no se muestra), pero el
+ * desglose A/B sigue haciendo falta: el backend lo manda dentro de la fila
+ * (`formas`). El payload viejo, que traía una fila por ciudad y Forma, también
+ * se entiende, así que un front cacheado no rompe los indicadores.
+ *
+ * @param {Array<{forma?:string, formas?:Array<{forma?:string, maestros?:number, asistentes?:number}>}>} porMunicipio
+ */
+export function totalesPorForma(porMunicipio) {
+  const totales = { maestraA: 0, maestraB: 0, asistA: 0, asistB: 0 };
+  for (const fila of porMunicipio || []) {
+    if (!fila) continue;
+    const detalles = Array.isArray(fila.formas) && fila.formas.length > 0
+      ? fila.formas
+      : [{ forma: fila.forma, maestros: fila.maestros, asistentes: fila.asistentes }];
+    for (const detalle of detalles) {
+      if (!detalle) continue;
+      const forma = String(detalle.forma || '').toUpperCase();
+      const maestros = Number(detalle.maestros) || 0;
+      const asistentes = Number(detalle.asistentes) || 0;
+      if (forma === 'A') {
+        totales.maestraA += maestros;
+        totales.asistA += asistentes;
+      } else if (forma === 'B') {
+        totales.maestraB += maestros;
+        totales.asistB += asistentes;
+      }
+    }
+  }
+  return totales;
+}
+
 /** '2026-10-01' o '2026-10-01T08:30:00' → '01/10/2026'. */
 export function fechaCorta(iso) {
   if (iso === null || iso === undefined || iso === '') return SIN_DATO;
@@ -874,20 +908,7 @@ function iniciar() {
     const vm = normalizarCobertura(payload);
     const corte = vm.estadoProceso.corteAsistencia;
 
-    let maestraA = 0;
-    let maestraB = 0;
-    let asistA = 0;
-    let asistB = 0;
-    for (const m of vm.porMunicipio || []) {
-      const f = String(m.forma || '').toUpperCase();
-      if (f === 'A') {
-        maestraA += Number(m.maestros) || 0;
-        asistA += Number(m.asistentes) || 0;
-      } else if (f === 'B') {
-        maestraB += Number(m.maestros) || 0;
-        asistB += Number(m.asistentes) || 0;
-      }
-    }
+    const { maestraA, maestraB, asistA, asistB } = totalesPorForma(vm.porMunicipio);
 
     const elMaestra = $('#kpi-maestra');
     if (elMaestra) {
@@ -1049,9 +1070,12 @@ function iniciar() {
       link.className = 'btn-csv-icon';
       link.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 1a.75.75 0 0 1 .75.75v7.19l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V1.75A.75.75 0 0 1 8 1ZM2.75 13.5a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z"/></svg>';
       link.title = `Descargar faltantes de ${etiquetaCiudad(fila)}`;
+      /*
+       * La fila es la ciudad entera (ya no viene partida por Forma), así que
+       * el CSV se baja con todas las formas de esa ciudad.
+       */
       link.href = urlFaltantesCsv({
         ciudad: fila.codigo || '(Sin ciudad)',
-        forma: fila.forma || '',
       });
       tdCsv.append(spanNum, link);
       tr.append(tdCsv);

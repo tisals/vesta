@@ -259,19 +259,28 @@ Prueba::igual(2761, $sumaDias, 'cada empleado aparece una vez por día');
 Prueba::igual('2026-08-18', $payload['porDia'][0]['fecha'], 'orden ascendente por fecha');
 
 // --------------------------------------------------------------------------
-Prueba::grupo('porMunicipio');
+Prueba::grupo('porMunicipio: una fila por ciudad, sin partirla por Forma');
 
 $porCodigo = [];
 foreach ($payload['porMunicipio'] as $fila) {
-    $clave = ($fila['codigo'] ?? 'SIN') . '|' . $fila['forma'];
+    $clave = (string)($fila['codigo'] ?? 'SIN');
+    Prueba::afirmar(
+        !isset($porCodigo[$clave]),
+        'la ciudad ' . $clave . ' aparece una sola vez (la tabla no separa por Forma)'
+    );
+    Prueba::afirmar(
+        !array_key_exists('forma', $fila),
+        'la fila de la ciudad no viene partida por Forma'
+    );
     $porCodigo[$clave] = $fila;
 }
-Prueba::afirmar(isset($porCodigo['11001|A']), 'BOGOTA y 11001 se funden en una sola fila');
-Prueba::afirmar(isset($porCodigo['SIN|A']), 'las filas sin ciudad quedan con codigo null');
-Prueba::igual('BOGOTÁ. D.C.', $porCodigo['11001|A']['nombre'], 'la etiqueta sale de Ciudades.Municipio');
-Prueba::igual('(Sin ciudad)', $porCodigo['SIN|A']['nombre'], 'sin ciudad se rotula explícito');
+Prueba::afirmar(isset($porCodigo['11001']), 'BOGOTA y 11001 se funden en una sola fila');
+Prueba::afirmar(isset($porCodigo['SIN']), 'las filas sin ciudad quedan con codigo null');
+Prueba::igual('BOGOTÁ. D.C.', $porCodigo['11001']['nombre'], 'la etiqueta sale de Ciudades.Municipio');
+Prueba::igual('(Sin ciudad)', $porCodigo['SIN']['nombre'], 'sin ciudad se rotula explícito');
 $sumaMaestros = 0;
 $sumaAsistentes = 0;
+$sumaFormas = 0;
 foreach ($payload['porMunicipio'] as $fila) {
     $sumaMaestros += $fila['maestros'];
     $sumaAsistentes += $fila['asistentes'];
@@ -282,12 +291,29 @@ foreach ($payload['porMunicipio'] as $fila) {
             round(100 * $fila['asistentes'] / $fila['maestros'], 1),
             $fila['cobertura'],
             0.05,
-            'cobertura del municipio ' . ($fila['codigo'] ?? 'SIN') . ' ' . $fila['forma']
+            'cobertura del municipio ' . ($fila['codigo'] ?? 'SIN')
         );
     }
+    /* El desglose por Forma se conserva DENTRO de la fila de la ciudad. */
+    $maestrosForma = 0;
+    $asistentesForma = 0;
+    $formasVistas = [];
+    foreach ($fila['formas'] as $detalle) {
+        Prueba::afirmar(
+            !isset($formasVistas[$detalle['forma']]),
+            'cada Forma aparece una sola vez en el desglose de ' . ($fila['codigo'] ?? 'SIN')
+        );
+        $formasVistas[$detalle['forma']] = true;
+        $maestrosForma += $detalle['maestros'];
+        $asistentesForma += $detalle['asistentes'];
+        $sumaFormas += $detalle['maestros'];
+    }
+    Prueba::igual($fila['maestros'], $maestrosForma, 'el desglose por Forma suma la maestra de la ciudad');
+    Prueba::igual($fila['asistentes'], $asistentesForma, 'el desglose por Forma suma los asistentes de la ciudad');
 }
 Prueba::igual(3426, $sumaMaestros, 'los maestros por municipio suman la maestra total');
 Prueba::igual(2761, $sumaAsistentes, 'los asistentes por municipio suman las asistencias');
+Prueba::igual(3426, $sumaFormas, 'el desglose por Forma sigue sumando la maestra total');
 
 // --------------------------------------------------------------------------
 Prueba::grupo('porGrupo (path Area_1 › Area_2)');

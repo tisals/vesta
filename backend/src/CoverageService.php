@@ -43,6 +43,9 @@ final class CoverageService
     /** Etiqueta de la fila cuando el empleado no tiene ciudad. */
     public const SIN_CIUDAD = '(Sin ciudad)';
 
+    /** Etiqueta de la Forma cuando el empleado no la tiene. */
+    public const SIN_FORMA = '(sin forma)';
+
     /** Separador del path de grupo. No puede aparecer en un nombre de área. */
     private const SEPARADOR = ' › ';
 
@@ -285,28 +288,45 @@ final class CoverageService
         return $filas;
     }
 
-    /** @param array<string, array<string,string>> $activos @param array<string, array<string,bool>> $asistencias */
+    /**
+     * Una fila por CIUDAD, no por ciudad y Forma.
+     *
+     * La tabla de la UI no muestra la Forma: si la fila viniera partida, la
+     * misma ciudad aparecería dos veces sin que se supiera cuál es cuál. El
+     * desglose por Forma se conserva DENTRO de la fila (`formas`) para el
+     * detalle A/B de los indicadores, no en la estructura de la tabla.
+     *
+     * @param array<string, array<string,string>> $activos @param array<string, array<string,bool>> $asistencias
+     */
     private function porMunicipio(array $activos, array $asistencias, array $ciudades): array
     {
         $grupos = [];
         foreach ($activos as $id => $empleado) {
             $codigo = self::normalizarCiudad($empleado['ciudad']);
-            $forma = $empleado['forma'] !== '' ? strtoupper($empleado['forma']) : '(sin forma)';
-            $clave = ($codigo ?? 'SIN') . '|' . $forma;
+            $forma = $empleado['forma'] !== '' ? strtoupper($empleado['forma']) : self::SIN_FORMA;
+            $clave = $codigo ?? 'SIN';
+            $asistio = isset($asistencias[$id]);
 
             if (!isset($grupos[$clave])) {
                 $grupos[$clave] = [
                     'codigo' => $codigo,
                     'nombre' => $codigo === null ? self::SIN_CIUDAD : ($ciudades[$codigo] ?? $codigo),
-                    'forma' => $forma,
                     'maestros' => 0,
                     'asistentes' => 0,
                     'cobertura' => null,
+                    'formas' => [],
                 ];
             }
             $grupos[$clave]['maestros']++;
-            if (isset($asistencias[$id])) {
+            if ($asistio) {
                 $grupos[$clave]['asistentes']++;
+            }
+            if (!isset($grupos[$clave]['formas'][$forma])) {
+                $grupos[$clave]['formas'][$forma] = ['forma' => $forma, 'maestros' => 0, 'asistentes' => 0];
+            }
+            $grupos[$clave]['formas'][$forma]['maestros']++;
+            if ($asistio) {
+                $grupos[$clave]['formas'][$forma]['asistentes']++;
             }
         }
 
@@ -314,11 +334,37 @@ final class CoverageService
             $grupo['cobertura'] = $grupo['maestros'] > 0
                 ? round(100 * $grupo['asistentes'] / $grupo['maestros'], 1)
                 : null;
+            uasort(
+                $grupo['formas'],
+                static fn(array $a, array $b): int => self::compararForma($a['forma'], $b['forma'])
+            );
+            $grupo['formas'] = array_values($grupo['formas']);
         }
         unset($grupo);
 
         usort($grupos, static fn(array $a, array $b): int => $b['maestros'] <=> $a['maestros']);
         return array_values($grupos);
+    }
+
+    /** Orden estable del desglose: A, B, el resto y "(sin forma)" al final. */
+    private static function compararForma(string $a, string $b): int
+    {
+        $rango = static function (string $forma): int {
+            $forma = strtoupper($forma);
+            if ($forma === 'A') {
+                return 0;
+            }
+            if ($forma === 'B') {
+                return 1;
+            }
+            if ($forma === self::SIN_FORMA) {
+                return 3;
+            }
+            return 2;
+        };
+        $ra = $rango($a);
+        $rb = $rango($b);
+        return $ra === $rb ? strcmp($a, $b) : $ra <=> $rb;
     }
 
     /** @param array<string, array<string,string>> $activos @param array<string, array<string,bool>> $asistencias */

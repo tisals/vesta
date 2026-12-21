@@ -35,6 +35,7 @@ import {
   filtrarProgramaciones,
   inicialesDe,
   fechaLegible,
+  totalesPorForma,
 } from '../../public/pwa/js/app.mjs';
 
 const HREF = 'https://brp.deseguridad.net/';
@@ -116,7 +117,14 @@ test('normalizarCobertura conserva los null del backend', () => {
     denominadores: { oficial: null, bruta: null, asistencia: 3169 },
     totales: { asistentes: 2741 },
     porDia: [{ fecha: '2026-10-01', conteo: 18 }],
-    porMunicipio: [{ codigo: '11001', nombre: 'BOGOTÁ. D.C.', forma: 'B', maestros: 1234, asistentes: 1101, cobertura: 89.2 }],
+    porMunicipio: [{
+      codigo: '11001',
+      nombre: 'BOGOTÁ. D.C.',
+      maestros: 1234,
+      asistentes: 1101,
+      cobertura: 89.2,
+      formas: [{ forma: 'A', maestros: 600, asistentes: 540 }, { forma: 'B', maestros: 634, asistentes: 561 }],
+    }],
     porGrupo: [{ dimension: 'Area_1', grupo: 'Vicepresidencia Comercial', maestra: 1907, asistentes: 1552, cobertura: 81.4 }],
     estadoProceso: { corteAsistencia: '2026-11-17', tabulacion: null, cierreRetiros: null },
     fuentes: { resultados: { filas: 1, actualizadoEn: null } },
@@ -133,6 +141,46 @@ test('normalizarCobertura conserva los null del backend', () => {
   assert.equal(vm.estadoProceso.tabulacion, null);
   assert.equal(vm.fuentes.resultados.filas, 1);
   assert.equal(vm.hayTabulacion, true);
+});
+
+test('el detalle A/B se arma con el desglose por Forma dentro de cada ciudad', () => {
+  const totales = totalesPorForma([
+    {
+      codigo: '11001',
+      maestros: 1234,
+      asistentes: 1101,
+      formas: [{ forma: 'A', maestros: 600, asistentes: 540 }, { forma: 'B', maestros: 634, asistentes: 561 }],
+    },
+    {
+      codigo: '5001',
+      maestros: 200,
+      asistentes: 150,
+      formas: [{ forma: 'A', maestros: 200, asistentes: 150 }],
+    },
+  ]);
+  assert.equal(totales.maestraA, 800, 'A suma lo que aporta la forma A de cada ciudad');
+  assert.equal(totales.maestraB, 634);
+  assert.equal(totales.asistA, 690);
+  assert.equal(totales.asistB, 561);
+});
+
+test('el detalle A/B también lee el payload viejo (fila partida por Forma)', () => {
+  const totales = totalesPorForma([
+    { codigo: '11001', forma: 'A', maestros: 600, asistentes: 540 },
+    { codigo: '11001', forma: 'B', maestros: 634, asistentes: 561 },
+  ]);
+  assert.equal(totales.maestraA, 600);
+  assert.equal(totales.maestraB, 634);
+  assert.equal(totales.asistA, 540);
+  assert.equal(totales.asistB, 561);
+});
+
+test('sin datos de Forma el detalle A/B queda en cero, no en undefined ni NaN', () => {
+  const totales = totalesPorForma([{ codigo: '11001', maestros: 10, asistentes: 5 }]);
+  assert.equal(totales.maestraA, 0);
+  assert.equal(totales.maestraB, 0);
+  assert.equal(totales.asistA, 0);
+  assert.equal(totales.asistB, 0);
 });
 
 test('normalizarCobertura marca que no hay tabulación cuando resultados viene en 0', () => {
