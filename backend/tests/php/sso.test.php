@@ -251,7 +251,21 @@ $brokerLogin401 = new SsoBroker('https://mercurio.test', 'asistencia', null, htt
 ]));
 $rLogin401 = $brokerLogin401->login('ana@x.com', 'mala');
 Prueba::afirmar(!$rLogin401['ok'], 'un 401 del broker no es éxito');
-Prueba::igual('Correo o contrasena incorrectos.', $rLogin401['error'], 'el error no filtra la respuesta del broker');
+Prueba::igual('Credenciales incorrectas.', $rLogin401['error'], 'el error no filtra la respuesta del broker');
+
+/* El identificador tambien puede ser el telefono. */
+$registroTelefono = [];
+$brokerTelefono = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([
+    '/auth/login' => [200, (string)json_encode([
+        'success' => true,
+        'data' => ['access_token' => 'jwt-telefono'],
+    ])],
+], $registroTelefono));
+$rTelefono = $brokerTelefono->login('3134941237', 'password');
+Prueba::afirmar($rTelefono['ok'], 'con el telefono tambien entra');
+$cuerpoTelefono = json_decode((string)($registroTelefono[0]['cuerpo'] ?? ''), true);
+Prueba::igual('3134941237', $cuerpoTelefono['telefono'] ?? null, 'el telefono viaja en telefono');
+Prueba::afirmar(!array_key_exists('email', $cuerpoTelefono), 'y no en email');
 
 $registroVacio = [];
 $brokerLoginVacio = new SsoBroker('https://mercurio.test', 'asistencia', null, httpFalso([], $registroVacio));
@@ -292,7 +306,8 @@ Prueba::grupo('la pantalla de login temporal');
 
 $htmlLogin = \App\SsoLoginPage::render('<script>alert(1)</script>', '/pwa/?x=1');
 Prueba::afirmar(str_contains($htmlLogin, 'action="/sso/login"'), 'el form postea a /sso/login');
-Prueba::afirmar(str_contains($htmlLogin, 'name="email"'), 'tiene campo email');
+Prueba::afirmar(str_contains($htmlLogin, 'name="identificador"'), 'tiene campo identificador');
+Prueba::afirmar(str_contains($htmlLogin, 'Correo o teléfono'), 'y dice que acepta correo o teléfono');
 Prueba::afirmar(str_contains($htmlLogin, 'name="password"'), 'tiene campo password');
 Prueba::afirmar(!str_contains($htmlLogin, '<script>alert(1)</script>'), 'el error se escapa (no es HTML crudo)');
 Prueba::afirmar(str_contains($htmlLogin, 'name="return_to"'), 'conserva el return_to en un campo oculto');

@@ -424,10 +424,10 @@ $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): 
  * Mercury (`POST /auth/login`). Es un puente mientras el shell del hub no está
  * expuesto en producción; se prende con `SSO_LOGIN_TEMPORAL=1`.
  */
-$renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200, bool $challenge = false, string $email = ''): void {
+$renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200, bool $challenge = false, string $identificador = ''): void {
     http_response_code($estado);
     header('Content-Type: text/html; charset=utf-8');
-    echo App\SsoLoginPage::render($error, $retorno, $challenge, $email);
+    echo App\SsoLoginPage::render($error, $retorno, $challenge, $identificador);
 };
 
 $router->get('/sso/login', function () use ($renderLogin): void {
@@ -457,10 +457,11 @@ $router->post('/sso/login', function () use ($json, $capa, $resolverAlcance, $re
     if ($pendiente !== null) {
         // Reintento del segundo factor: las credenciales quedaron guardadas en
         // la sesion del servidor cuando el broker pidio el codigo.
-        $email = $pendiente['email'];
+        $identificador = $pendiente['identificador'];
         $password = $pendiente['password'];
     } else {
-        $email = trim((string)($_POST['email'] ?? ''));
+        // El identificador es el correo O el telefono de la persona.
+        $identificador = trim((string)($_POST['identificador'] ?? $_POST['email'] ?? ''));
         $password = (string)($_POST['password'] ?? '');
     }
     $retorno = App\SsoAuth::retornoSeguro((string)($_POST['return_to'] ?? '/pwa/'));
@@ -471,22 +472,22 @@ $router->post('/sso/login', function () use ($json, $capa, $resolverAlcance, $re
             App\SsoAuth::appSlug(),
             App\SsoAuth::appSecret(),
         );
-        $login = $broker->login($email, $password, $codigo !== '' ? $codigo : null);
+        $login = $broker->login($identificador, $password, $codigo !== '' ? $codigo : null);
         if (!$login['ok'] && ($login['challenge'] ?? false) === true) {
             // El broker pidio el codigo del segundo factor: se guarda lo que
             // falta (el codigo) y se vuelve a pintar la pantalla pidiendo el.
-            App\SsoAuth::guardarLoginPendiente($email, $password);
+            App\SsoAuth::guardarLoginPendiente($identificador, $password);
             $renderLogin(
                 (string)($login['error'] ?? 'Te enviamos un código a tu correo.'),
                 $retorno,
                 401,
                 true,
-                $email
+                $identificador
             );
             return;
         }
         if (!$login['ok'] || $login['token'] === null) {
-            $renderLogin((string)($login['error'] ?? 'Correo o contraseña incorrectos.'), $retorno, 401);
+            $renderLogin((string)($login['error'] ?? 'Credenciales incorrectas.'), $retorno, 401);
             return;
         }
 

@@ -102,25 +102,33 @@ final class SsoBroker
     }
 
     /**
-     * Cambia correo y contrasena por el JWT de sesion del broker.
+     * Cambia identificador y contrasena por el JWT de sesion del broker.
      *
      * Es el mismo POST /auth/login que usa el hub: devuelve el access_token que
      * trae el `crm_token` en sus claims (y que aceptan /me/identity y
      * /me/apps/{slug}/permisos). Sirve para el login temporal de Vesta mientras
      * el hub no esta expuesto en produccion.
      *
+     * El identificador es el CORREO o el TELEFONO de la persona: el broker
+     * decide en que campo va (el CRM lo resuelve y lo normaliza).
+     *
      * El segundo factor (codigo de correo) hace que el login tenga dos pasos:
      * el primero sin codigo (el broker lo pide) y el segundo con el codigo.
      *
      * @return array{ok:bool, token:?string, error:?string, challenge:bool}
      */
-    public function login(string $email, string $password, ?string $code = null): array
+    public function login(string $identificador, string $password, ?string $code = null): array
     {
-        $email = trim($email);
-        if ($email === '' || $password === '') {
-            return ['ok' => false, 'token' => null, 'error' => 'Completa el correo y la contrasena.', 'challenge' => false];
+        $identificador = trim($identificador);
+        if ($identificador === '' || $password === '') {
+            return ['ok' => false, 'token' => null, 'error' => 'Completa el correo o el teléfono y la contrasena.', 'challenge' => false];
         }
-        $payload = ['email' => $email, 'password' => $password];
+        // El identificador va en el campo que le corresponde: el broker (y
+        // el CRM) lo resuelven.
+        $payload = strpos($identificador, '@') !== false
+            ? ['email' => $identificador]
+            : ['telefono' => $identificador];
+        $payload['password'] = $password;
         $code = $code !== null ? trim($code) : '';
         if ($code !== '') {
             // El codigo solo viaja en el reintento: el primer intento es el que
@@ -169,7 +177,7 @@ final class SsoBroker
         }
 
         if ($respuesta['estado'] !== 200 || !is_string($token) || $token === '') {
-            return ['ok' => false, 'token' => null, 'error' => 'Correo o contrasena incorrectos.', 'challenge' => false];
+            return ['ok' => false, 'token' => null, 'error' => 'Credenciales incorrectas.', 'challenge' => false];
         }
         return ['ok' => true, 'token' => $token, 'error' => null, 'challenge' => false];
     }

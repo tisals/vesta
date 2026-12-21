@@ -155,17 +155,20 @@ final class SsoAuth
      * El segundo factor obliga a un segundo intento: entre los dos, las
      * credenciales quedan en la sesion del SERVIDOR (no en la pagina: el
      * navegador no las vuelve a mostrar). Se toman (y borran) en el reintento.
+     *
+     * El identificador guardado es el que la persona escribio: el correo o el
+     * telefono.
      */
-    public static function guardarLoginPendiente(string $email, string $password): void
+    public static function guardarLoginPendiente(string $identificador, string $password): void
     {
         self::asegurarSesion();
-        $_SESSION['sso_login_pendiente'] = ['email' => $email, 'password' => $password];
+        $_SESSION['sso_login_pendiente'] = ['identificador' => $identificador, 'password' => $password];
     }
 
     /**
      * Toma (y borra) las credenciales del login a medio camino.
      *
-     * @return array{email:string,password:string}|null
+     * @return array{identificador:string,password:string}|null
      */
     public static function loginPendiente(): ?array
     {
@@ -176,13 +179,13 @@ final class SsoAuth
         if (!is_array($pendiente)) {
             return null;
         }
-        $email = (string)($pendiente['email'] ?? '');
+        $identificador = (string)($pendiente['identificador'] ?? '');
         $password = (string)($pendiente['password'] ?? '');
-        if ($email === '' || $password === '') {
+        if ($identificador === '' || $password === '') {
             return null;
         }
 
-        return ['email' => $email, 'password' => $password];
+        return ['identificador' => $identificador, 'password' => $password];
     }
 
     private static function esHttps(): bool
