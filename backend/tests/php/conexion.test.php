@@ -277,6 +277,32 @@ foreach (glob($dirEsc . '/*.json') ?: [] as $f) {
 }
 rmdir($dirEsc);
 
+/*
+ * `login` NO se guarda en disco: la hoja trae la columna `Contraseña` de la
+ * app vieja en texto plano. La auditoría la lee para escribir, pero no puede
+ * dejar una copia en `storage/cache`.
+ */
+Prueba::grupo('la pestaña login no se cachea en disco (trae contraseñas legacy)');
+
+$dirLogin = sys_get_temp_dir() . '/asistencia-cache-login-' . bin2hex(random_bytes(4));
+mkdir($dirLogin, 0777, true);
+$internaLogin = new ConexionContadora([
+    'login' => ['encabezado' => ['id_login', 'Contraseña'], 'filas' => [['88edf97d', '123']]],
+]);
+$cacheLogin = new CacheConexion($internaLogin, $dirLogin, 60);
+$leidoLogin = $cacheLogin->leer('login');
+Prueba::igual(1, $internaLogin->lecturas, 'login se lee de la fuente');
+Prueba::igual(0, count(glob($dirLogin . '/login-*.json') ?: []), 'leer login no escribe snapshot en disco');
+$cacheLogin->leer('login');
+Prueba::igual(1, $internaLogin->lecturas, 'en el mismo request se memoiza (no repele a Google)');
+$otroRequest = new CacheConexion($internaLogin, $dirLogin, 60);
+$otroRequest->leer('login');
+Prueba::igual(2, $internaLogin->lecturas, 'en otro request login vuelve a la fuente (no hay snapshot)');
+$cacheLogin->agregarFila('login', ['nuevo', '']);
+Prueba::igual(0, count(glob($dirLogin . '/login-*.json') ?: []), 'agregar a login tampoco escribe snapshot');
+Prueba::igual(['id_login', 'Contraseña'], $leidoLogin['encabezado'], 'la lectura sí devuelve la tabla para poder escribir');
+rmdir($dirLogin);
+
 // --------------------------------------------------------------------------
 /*
  * La URL de autorización: el scope tiene que llegar limpio a Google.

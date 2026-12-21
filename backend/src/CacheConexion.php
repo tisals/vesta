@@ -28,6 +28,14 @@ final class CacheConexion implements ConnectionLayer
      */
     private array $memoria = [];
 
+    /**
+     * Pestañas que NUNCA se escriben en disco. `login` trae la columna
+     * `Contraseña` de la app vieja en texto plano: la auditoría la lee para
+     * escribir, pero una copia en `storage/cache` no puede quedar. Se memoiza
+     * solo lo que dura el request.
+     */
+    private const SIN_CACHE = ['login'];
+
     public function __construct(
         private ConnectionLayer $interna,
         private string $dir,
@@ -52,6 +60,13 @@ final class CacheConexion implements ConnectionLayer
     {
         if (isset($this->memoria[$tab])) {
             return $this->memoria[$tab];
+        }
+        if (self::sinCache($tab)) {
+            // Un snapshot viejo de esta pestaña pudo quedar de antes: se borra.
+            foreach (glob($this->dir . '/' . self::slug($tab) . '-*.json') ?: [] as $archivo) {
+                @unlink($archivo);
+            }
+            return $this->memoria[$tab] = $this->interna->leer($tab);
         }
 
         $slug = self::slug($tab);
@@ -195,6 +210,14 @@ final class CacheConexion implements ConnectionLayer
      */
     private function snapshotConFilasAgregadas(string $tab, array $filas): bool
     {
+        if (self::sinCache($tab)) {
+            if (isset($this->memoria[$tab])) {
+                foreach ($filas as $fila) {
+                    $this->memoria[$tab]['filas'][] = array_values($fila);
+                }
+            }
+            return true;
+        }
         $snapshot = $this->snapshotVivo($tab);
         if ($snapshot === null) {
             return false;
@@ -221,6 +244,17 @@ final class CacheConexion implements ConnectionLayer
      */
     private function snapshotConFilasActualizadas(string $tab, array $cambios): bool
     {
+        if (self::sinCache($tab)) {
+            if (isset($this->memoria[$tab])) {
+                foreach ($cambios as $cambio) {
+                    $i = (int)$cambio['indice'];
+                    if (isset($this->memoria[$tab]['filas'][$i])) {
+                        $this->memoria[$tab]['filas'][$i] = array_values($cambio['fila']);
+                    }
+                }
+            }
+            return true;
+        }
         $snapshot = $this->snapshotVivo($tab);
         if ($snapshot === null) {
             return false;
@@ -312,6 +346,11 @@ final class CacheConexion implements ConnectionLayer
         if ($anterior !== null && $anterior !== $archivo) {
             @unlink($anterior);
         }
+    }
+
+    private static function sinCache(string $tab): bool
+    {
+        return in_array(strtolower(trim($tab)), self::SIN_CACHE, true);
     }
 
     private static function slug(string $tab): string

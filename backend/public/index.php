@@ -167,6 +167,35 @@ $exigirProgramacion = static function (App\AsistenciaService $servicio, string $
     return $datos;
 };
 
+/**
+ * Deja rastro de control de asistencia (S11) sin sumar la escritura a la
+ * respuesta. `litespeed_finish_request` / `fastcgi_finish_request` entregan
+ * la respuesta al cliente y recién después se hace el `append` a Google
+ * (0,5–0,9 s). Si el SAPI no lo expone, se registra al terminar el script.
+ */
+$auditarAlSalir = static function (string $email, string $programacionId, string $evaluacionId) use ($capa): void {
+    $registrar = static function () use ($capa, $email, $programacionId, $evaluacionId): void {
+        try {
+            (new App\AuditoriaService($capa()))->registrarControl(
+                $email,
+                $programacionId,
+                $evaluacionId,
+                App\SsoAuth::dispositivo()
+            );
+        } catch (Throwable $e) {
+            error_log('asistencia/auditoria control: ' . $e->getMessage());
+        }
+    };
+    foreach (['litespeed_finish_request', 'fastcgi_finish_request'] as $fin) {
+        if (function_exists($fin)) {
+            $fin();
+            $registrar();
+            return;
+        }
+    }
+    register_shutdown_function($registrar);
+};
+
 
 /**
  * Sin SSO configurado, las rutas de datos NO exigen sesión: es lo que permite
@@ -366,6 +395,23 @@ $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): 
             $identidad['rol'],
             $identidad['apps']
         );
+        /*
+         * Auditoría (S11): el inicio de sesión deja rastro en la pestaña
+         * `login` que ya existe en la hoja maestra. Si la escritura falla, el
+         * login sigue igual.
+         */
+        try {
+            $rolesSso = App\Roles::desdeIdentidad($identidad, true);
+            $metaLogin = (new App\AuditoriaService($capa()))->registrarLogin(
+                $identidad['usuario'],
+                $rolesSso['rolNombre'] !== '' ? $rolesSso['rolNombre'] : $rolesSso['rolTexto']
+            );
+            if ($metaLogin !== null) {
+                App\SsoAuth::guardarAuditoria($metaLogin['id_login'], $metaLogin['device']);
+            }
+        } catch (Throwable $e) {
+            error_log('asistencia/auditoria login: ' . $e->getMessage());
+        }
         header('Location: ' . $retorno);
     } catch (Throwable $e) {
         error_log('asistencia/sso: ' . $e->getMessage());
@@ -396,7 +442,7 @@ $router->get('/sso/login', function () use ($renderLogin): void {
     $renderLogin('', $retorno);
 });
 
-$router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLogin): void {
+$router->post('/sso/login', function () use ($json, $capa, $resolverAlcance, $renderLogin): void {
     if (!App\SsoAuth::loginTemporalHabilitado()) {
         $json(['ok' => false, 'error' => 'El login temporal no está habilitado.'], 404);
         return;
@@ -459,6 +505,18 @@ $router->post('/sso/login', function () use ($json, $resolverAlcance, $renderLog
             $identidad['rol'],
             $identidad['apps']
         );
+        try {
+            $rolesSso = App\Roles::desdeIdentidad($identidad, true);
+            $metaLogin = (new App\AuditoriaService($capa()))->registrarLogin(
+                $identidad['usuario'],
+                $rolesSso['rolNombre'] !== '' ? $rolesSso['rolNombre'] : $rolesSso['rolTexto']
+            );
+            if ($metaLogin !== null) {
+                App\SsoAuth::guardarAuditoria($metaLogin['id_login'], $metaLogin['device']);
+            }
+        } catch (Throwable $e) {
+            error_log('asistencia/auditoria login: ' . $e->getMessage());
+        }
         header('Location: ' . $retorno, true, 302);
     } catch (Throwable $e) {
         error_log('asistencia/sso-login: ' . $e->getMessage());
@@ -535,7 +593,20 @@ $router->get('/api/me', function () use ($json): void {
 });
 
 /** Cierre de sesión: se olvida la identidad y se vuelve al shell del hub. */
-$router->get('/sso/logout', function (): void {
+$router->get('/sso/logout', function () use ($capa): void {
+    /*
+     * Auditoría (S11): antes de borrar la sesión se cierra la MISMA fila de
+     * `login` (fecha logout + Estado Cerrado). Si no hay referencia o falla
+     * la escritura, el logout sigue.
+     */
+    $ref = App\SsoAuth::auditoria();
+    if ($ref !== null && $ref['id_login'] !== '') {
+        try {
+            (new App\AuditoriaService($capa()))->registrarLogout($ref['id_login']);
+        } catch (Throwable $e) {
+            error_log('asistencia/auditoria logout: ' . $e->getMessage());
+        }
+    }
     App\SsoAuth::cerrarSesion();
     $destino = App\SsoAuth::loginTemporalHabilitado()
         ? '/sso/login'
@@ -574,7 +645,7 @@ $router->get('/api/programaciones', $protegido(function () use ($capa, $json, $a
     }
 }));
 
-$router->get('/api/sesion', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+$router->get('/api/sesion', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion, $auditarAlSalir): void {
     $id = trim((string)($_GET['id'] ?? ''));
     if ($id === '') {
         $json(['ok' => false, 'error' => 'Falta el parámetro id.'], 400);
@@ -583,16 +654,18 @@ $router->get('/api/sesion', $protegido(function () use ($capa, $json, $actor, $e
     try {
         $a = $actor();
         $servicio = new App\AsistenciaService($capa());
-        if ($exigirProgramacion($servicio, $id, $a) === null) {
+        $datos = $exigirProgramacion($servicio, $id, $a);
+        if ($datos === null) {
             return;
         }
         $json(['ok' => true] + $servicio->detalleSesion($id));
+        $auditarAlSalir((string)$a['email'], $id, (string)($datos['evaluacionId'] ?? ''));
     } catch (Throwable $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], 500);
     }
 }));
 
-$router->post('/api/sesion/abrir', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+$router->post('/api/sesion/abrir', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion, $auditarAlSalir): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $id = trim((string)($body['programacionId'] ?? ''));
     if ($id === '') {
@@ -602,10 +675,12 @@ $router->post('/api/sesion/abrir', $protegido(function () use ($capa, $json, $ac
     try {
         $a = $actor();
         $servicio = new App\AsistenciaService($capa());
-        if ($exigirProgramacion($servicio, $id, $a) === null) {
+        $datos = $exigirProgramacion($servicio, $id, $a);
+        if ($datos === null) {
             return;
         }
         $json(['ok' => true] + $servicio->abrirSesion($id, (string)$a['email'], (bool)($a['esAdmin'] || $a['esLider'])));
+        $auditarAlSalir((string)$a['email'], $id, (string)($datos['evaluacionId'] ?? ''));
     } catch (App\AccesoDenegado $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
     } catch (Throwable $e) {
@@ -613,7 +688,7 @@ $router->post('/api/sesion/abrir', $protegido(function () use ($capa, $json, $ac
     }
 }));
 
-$router->post('/api/sesion/cerrar', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+$router->post('/api/sesion/cerrar', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion, $auditarAlSalir): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $id = trim((string)($body['programacionId'] ?? ''));
     if ($id === '') {
@@ -623,10 +698,12 @@ $router->post('/api/sesion/cerrar', $protegido(function () use ($capa, $json, $a
     try {
         $a = $actor();
         $servicio = new App\AsistenciaService($capa());
-        if ($exigirProgramacion($servicio, $id, $a) === null) {
+        $datos = $exigirProgramacion($servicio, $id, $a);
+        if ($datos === null) {
             return;
         }
         $json(['ok' => true] + $servicio->cerrarSesion($id, (string)$a['email'], (bool)($a['esAdmin'] || $a['esLider'])));
+        $auditarAlSalir((string)$a['email'], $id, (string)($datos['evaluacionId'] ?? ''));
     } catch (App\AccesoDenegado $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
     } catch (Throwable $e) {
@@ -634,7 +711,7 @@ $router->post('/api/sesion/cerrar', $protegido(function () use ($capa, $json, $a
     }
 }));
 
-$router->post('/api/sesion/reabrir', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion): void {
+$router->post('/api/sesion/reabrir', $protegido(function () use ($capa, $json, $actor, $exigirProgramacion, $auditarAlSalir): void {
     $body = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
     $id = trim((string)($body['programacionId'] ?? ''));
     if ($id === '') {
@@ -644,11 +721,13 @@ $router->post('/api/sesion/reabrir', $protegido(function () use ($capa, $json, $
     try {
         $a = $actor();
         $servicio = new App\AsistenciaService($capa());
-        if ($exigirProgramacion($servicio, $id, $a) === null) {
+        $datos = $exigirProgramacion($servicio, $id, $a);
+        if ($datos === null) {
             return;
         }
         $esAdmin = (bool)($a['esAdmin'] || $a['esLider']);
         $json(['ok' => true] + $servicio->reabrirSesion($id, $esAdmin));
+        $auditarAlSalir((string)$a['email'], $id, (string)($datos['evaluacionId'] ?? ''));
     } catch (App\AccesoDenegado $e) {
         $json(['ok' => false, 'error' => $e->getMessage()], $e->getCode() ?: 403);
     } catch (Throwable $e) {

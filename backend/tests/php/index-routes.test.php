@@ -25,7 +25,7 @@ Prueba::afirmar(is_file($archivo), 'el front controller está');
 $codigo = (string)file_get_contents($archivo);
 
 /** Variables de la app que una ruta puede usar. */
-$appVars = ['json', 'capa', 'enAlcance', 'protegido', 'resolverAlcance', 'renderLogin', 'exigirSesion', 'root', 'actor', 'exigirProgramacion'];
+$appVars = ['json', 'capa', 'enAlcance', 'protegido', 'resolverAlcance', 'renderLogin', 'exigirSesion', 'root', 'actor', 'exigirProgramacion', 'auditarAlSalir'];
 
 $problemas = [];
 $offset = 0;
@@ -153,5 +153,45 @@ Prueba::afirmar(
     str_contains($bloqueEval, 'listarProgramaciones'),
     'y lo acota a las evaluaciones donde tiene programaciones'
 );
+
+/*
+ * Auditoría (S11, T14): el inicio de sesión escribe en `login`, el logout
+ * actualiza esa fila, y abrir/cerrar/consultar una sesión escribe en
+ * `Control_Asistencias`. Sin bitácora nueva y sin bloquear la respuesta.
+ */
+Prueba::grupo('la auditoría se escribe en las pestañas existentes (login y Control_Asistencias)');
+
+$tramos = static function (string $codigo, string $clave, int $largo): string {
+    $pos = strpos($codigo, $clave);
+    return $pos === false ? '' : substr($codigo, $pos, $largo);
+};
+
+$bloqueCallback = $tramos($codigo, "'/sso/callback'", 4200);
+Prueba::afirmar(str_contains($bloqueCallback, 'registrarLogin'), '/sso/callback registra el inicio de sesión en login');
+Prueba::afirmar(str_contains($bloqueCallback, 'guardarAuditoria'), '/sso/callback guarda la referencia en la sesión');
+
+$bloqueLogin = $tramos($codigo, "\$router->post('/sso/login'", 4200);
+Prueba::afirmar(str_contains($bloqueLogin, 'registrarLogin'), '/sso/login registra el inicio de sesión en login');
+Prueba::afirmar(str_contains($bloqueLogin, 'guardarAuditoria'), '/sso/login guarda la referencia en la sesión');
+
+$bloqueLogout = $tramos($codigo, "'/sso/logout'", 1800);
+Prueba::afirmar(str_contains($bloqueLogout, 'registrarLogout'), '/sso/logout cierra la fila del login');
+
+/* El helper audita DESPUÉS de entregar la respuesta (finish_request). */
+$bloqueHelper = $tramos($codigo, '$auditarAlSalir = static function', 1600);
+Prueba::afirmar(str_contains($bloqueHelper, 'registrarControl'), 'el helper de auditoría escribe en Control_Asistencias');
+Prueba::afirmar(str_contains($bloqueHelper, 'finish_request'), 'la escritura no suma latencia a la respuesta');
+
+$bloqueSesion = $tramos($codigo, "\$router->get('/api/sesion'", 1600);
+Prueba::afirmar(str_contains($bloqueSesion, 'auditarAlSalir'), 'consultar una sesión deja rastro en Control_Asistencias');
+
+$bloqueAbrir = $tramos($codigo, "\$router->post('/api/sesion/abrir'", 2200);
+Prueba::afirmar(str_contains($bloqueAbrir, 'auditarAlSalir'), 'abrir una sesión deja rastro en Control_Asistencias');
+
+$bloqueCerrar = $tramos($codigo, "\$router->post('/api/sesion/cerrar'", 2200);
+Prueba::afirmar(str_contains($bloqueCerrar, 'auditarAlSalir'), 'cerrar una sesión deja rastro en Control_Asistencias');
+
+$bloqueReabrir = $tramos($codigo, "\$router->post('/api/sesion/reabrir'", 2200);
+Prueba::afirmar(str_contains($bloqueReabrir, 'auditarAlSalir'), 'reabrir una sesión deja rastro en Control_Asistencias');
 
 Prueba::cerrar();

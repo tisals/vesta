@@ -31,6 +31,13 @@ final class SsoAuth
     public const ROL_SESION = 'rol';
     public const APPS_SESION = 'apps';
 
+    /**
+     * Referencia de auditoría del login actual: `id_login` de la fila en
+     * `login` y `device` (el UUID que liga cada acción en
+     * `Control_Asistencias`). Vive en la sesión del servidor.
+     */
+    public const AUDITORIA_SESION = 'brp_auditoria';
+
     public static function baseUrl(): string
     {
         return rtrim(trim((string)Entorno::leer('MERCURIO_BASE_URL', '')), '/');
@@ -301,6 +308,9 @@ final class SsoAuth
     ): void {
         self::asegurarSesion();
         session_regenerate_id(true);
+        // Un login nuevo no hereda la referencia de auditoría del anterior:
+        // si el registro en `login` falla, no se cierra una fila ajena.
+        unset($_SESSION[self::AUDITORIA_SESION]);
         $_SESSION[self::CLAVE_SESION] = [
             'usuario' => $usuario,
             self::TENANT_SESION => array_values($tenants),
@@ -329,6 +339,58 @@ final class SsoAuth
             setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'] ?? '', (bool)$p['secure'], (bool)$p['httponly']);
         }
         session_regenerate_id(true);
+    }
+
+    /**
+     * La referencia de auditoría del login actual, o null si esta sesión no
+     * nació de un login auditado (por ejemplo, sesión vieja o SSO apagado).
+     *
+     * @return array{id_login:string, device:string}|null
+     */
+    public static function auditoria(): ?array
+    {
+        self::asegurarSesion();
+        $a = $_SESSION[self::AUDITORIA_SESION] ?? null;
+        if (!is_array($a) || trim((string)($a['id_login'] ?? '')) === '') {
+            return null;
+        }
+        return [
+            'id_login' => (string)$a['id_login'],
+            'device' => (string)($a['device'] ?? ''),
+        ];
+    }
+
+    /** Guarda la referencia de auditoría del login recién abierto. */
+    public static function guardarAuditoria(string $idLogin, string $device): void
+    {
+        self::asegurarSesion();
+        $_SESSION[self::AUDITORIA_SESION] = [
+            'id_login' => trim($idLogin),
+            'device' => trim($device),
+        ];
+    }
+
+    /**
+     * El UUID del dispositivo de esta sesión.
+     *
+     * Es el `device` de la fila de `login` (columna `Estado` de
+     * `Control_Asistencias` en la hoja real). Si todavía no hubo login
+     * auditado se genera uno y se conserva el resto de la sesión.
+     */
+    public static function dispositivo(): string
+    {
+        self::asegurarSesion();
+        $a = $_SESSION[self::AUDITORIA_SESION] ?? null;
+        $device = is_array($a) ? trim((string)($a['device'] ?? '')) : '';
+        if ($device !== '') {
+            return $device;
+        }
+        $device = AuditoriaService::uuid(false);
+        $a = is_array($a) ? $a : [];
+        $a['id_login'] = (string)($a['id_login'] ?? '');
+        $a['device'] = $device;
+        $_SESSION[self::AUDITORIA_SESION] = $a;
+        return $device;
     }
 
     /**
