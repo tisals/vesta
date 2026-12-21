@@ -80,7 +80,7 @@ final class CacheConexion implements ConnectionLayer
     }
 
     /**
-     * Agrega varias filas de una vez (un solo pedido) y purga esa pestaña.
+     * Agrega varias filas de una vez (un solo pedido) y actualiza la caché.
      *
      * @param string[][] $filas
      */
@@ -91,7 +91,9 @@ final class CacheConexion implements ConnectionLayer
         }
         if (method_exists($this->interna, 'agregarFilas')) {
             $this->interna->agregarFilas($tab, $filas);
-            $this->purgar($tab);
+            if (!$this->snapshotConFilasAgregadas($tab, $filas)) {
+                $this->purgar($tab);
+            }
             return;
         }
         foreach ($filas as $fila) {
@@ -100,7 +102,7 @@ final class CacheConexion implements ConnectionLayer
     }
 
     /**
-     * Actualiza varias filas de una vez (un solo pedido) y purga esa pestaña.
+     * Actualiza varias filas de una vez (un solo pedido) y actualiza la caché.
      *
      * @param array<int, array{indice:int, fila:string[]}> $cambios
      */
@@ -111,7 +113,9 @@ final class CacheConexion implements ConnectionLayer
         }
         if (method_exists($this->interna, 'actualizarFilas')) {
             $this->interna->actualizarFilas($tab, $cambios);
-            $this->purgar($tab);
+            if (!$this->snapshotConFilasActualizadas($tab, $cambios)) {
+                $this->purgar($tab);
+            }
             return;
         }
         foreach ($cambios as $cambio) {
@@ -124,7 +128,15 @@ final class CacheConexion implements ConnectionLayer
     {
         if (method_exists($this->interna, 'agregarFila')) {
             $this->interna->agregarFila($tab, $fila);
-            $this->purgar($tab);
+            /*
+             * El snapshot se ACTUALIZA con la fila que acabamos de escribir:
+             * releer 3.872 filas de Google para confirmar lo que ya sabemos
+             * costaba casi un segundo por asignación. Si no se puede, se
+             * purga y la próxima lectura va a la fuente, como siempre.
+             */
+            if (!$this->snapshotConFilaAgregada($tab, $fila)) {
+                $this->purgar($tab);
+            }
         }
     }
 
@@ -133,7 +145,9 @@ final class CacheConexion implements ConnectionLayer
     {
         if (method_exists($this->interna, 'actualizarFila')) {
             $this->interna->actualizarFila($tab, $indiceFilaBase0, $fila);
-            $this->purgar($tab);
+            if (!$this->snapshotConFilaActualizada($tab, $indiceFilaBase0, $fila)) {
+                $this->purgar($tab);
+            }
         }
     }
 
@@ -141,8 +155,88 @@ final class CacheConexion implements ConnectionLayer
     {
         if (method_exists($this->interna, 'eliminarFila')) {
             $this->interna->eliminarFila($tab, $indiceFilaBase0);
+            /* Quitar una fila cambia los índices de las que vienen después:
+             * acá sí se invalida. */
             $this->purgar($tab);
         }
+    }
+
+    /**
+     * @param string[] $fila
+     */
+    private function snapshotConFilaAgregada(string $tab, array $fila): bool
+    {
+        return $this->snapshotConFilasAgregadas($tab, [$fila]);
+    }
+
+    /**
+     * @param string[][] $filas
+     */
+    private function snapshotConFilasAgregadas(string $tab, array $filas): bool
+    {
+        $snapshot = $this->snapshotVivo($tab);
+        if ($snapshot === null) {
+            return false;
+        }
+        [$slug, $archivo, $encabezado, $existentes] = $snapshot;
+        foreach ($filas as $fila) {
+            $existentes[] = array_values($fila);
+        }
+        $this->escribirSnapshot($slug, $tab, $encabezado, $existentes, $archivo);
+        return true;
+    }
+
+    /**
+     * @param string[] $fila
+     */
+    private function snapshotConFilaActualizada(string $tab, int $indice, array $fila): bool
+    {
+        return $this->snapshotConFilasActualizadas($tab, [['indice' => $indice, 'fila' => $fila]]);
+    }
+
+    /**
+     * @param array<int, array{indice:int, fila:string[]}> $cambios
+     */
+    private function snapshotConFilasActualizadas(string $tab, array $cambios): bool
+    {
+        $snapshot = $this->snapshotVivo($tab);
+        if ($snapshot === null) {
+            return false;
+        }
+        [$slug, $archivo, $encabezado, $filas] = $snapshot;
+        foreach ($cambios as $cambio) {
+            $i = (int)$cambio['indice'];
+            if (!isset($filas[$i])) {
+                return false;
+            }
+            $filas[$i] = array_values($cambio['fila']);
+        }
+        $this->escribirSnapshot($slug, $tab, $encabezado, $filas, $archivo);
+        return true;
+    }
+
+    /**
+     * El snapshot en disco de una pestaña, si está vivo.
+     *
+     * @return array{0:string, 1:string, 2:string[], 3:array<int, string[]>}|null
+     */
+    private function snapshotVivo(string $tab): ?array
+    {
+        $slug = self::slug($tab);
+        $archivo = $this->masReciente($slug);
+        if ($archivo === null || (time() - (int)filemtime($archivo)) >= $this->ttl) {
+            /*
+             * Un snapshot vencido no se "refresca" agregándole la fila nueva:
+             * su contenido puede estar viejo por ediciones de otros y
+             * escribir el archivo le daría otros TTL segundos de vida.
+             */
+            return null;
+        }
+        $json = json_decode((string)file_get_contents($archivo), true);
+        if (!is_array($json) || !isset($json['encabezado'], $json['filas']) || !is_array($json['filas'])) {
+            return null;
+        }
+        return [$slug, $archivo, $json['encabezado'], $json['filas']];
     }
 
     private function masReciente(string $slug): ?string
@@ -162,22 +256,39 @@ final class CacheConexion implements ConnectionLayer
 
     private function guardar(string $slug, string $tab, array $datos): void
     {
+        $this->escribirSnapshot($slug, $tab, $datos['encabezado'] ?? [], $datos['filas'] ?? []);
+    }
+
+    /**
+     * Escribe el snapshot de una pestaña.
+     *
+     * El archivo lleva la cantidad de filas en el nombre: si la hoja crece,
+     * el snapshot nuevo convive con el viejo y el más reciente gana.
+     *
+     * @param string[] $encabezado
+     * @param array<int, string[]> $filas
+     */
+    private function escribirSnapshot(string $slug, string $tab, array $encabezado, array $filas, ?string $anterior = null): void
+    {
         if (!is_dir($this->dir) && !@mkdir($this->dir, 0777, true) && !is_dir($this->dir)) {
             throw new \RuntimeException("No se pudo crear el directorio de caché: {$this->dir}");
         }
-        $filas = $datos['filas'] ?? [];
         $archivo = $this->dir . '/' . $slug . '-' . count($filas) . '.json';
         $json = json_encode([
             'tab' => $tab,
             'filas' => count($filas),
             'guardadoEn' => time(),
-            'encabezado' => $datos['encabezado'] ?? [],
+            'encabezado' => $encabezado,
             'filas' => $filas,
         ], JSON_UNESCAPED_UNICODE);
         if ($json === false) {
             throw new \RuntimeException("No se pudo serializar el snapshot de '{$tab}'.");
         }
         file_put_contents($archivo, $json);
+        /* El snapshot anterior ya no aplica (su conteo de filas no coincide). */
+        if ($anterior !== null && $anterior !== $archivo) {
+            @unlink($anterior);
+        }
     }
 
     private static function slug(string $tab): string

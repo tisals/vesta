@@ -25,6 +25,7 @@ use App\MySQLAdapter;
 final class ConexionContadora implements ConnectionLayer
 {
     public int $lecturas = 0;
+    public int $escrituras = 0;
     private array $tabs;
 
     public function __construct(array $tabs = null)
@@ -52,6 +53,20 @@ final class ConexionContadora implements ConnectionLayer
             throw new \RuntimeException("La pestaña '{$tab}' no existe.");
         }
         return $this->tabs[$tab];
+    }
+
+    /** @param string[] $fila */
+    public function agregarFila(string $tab, array $fila): void
+    {
+        $this->escrituras++;
+        $this->tabs[$tab]['filas'][] = array_values($fila);
+    }
+
+    /** @param string[] $fila */
+    public function actualizarFila(string $tab, int $indice, array $fila): void
+    {
+        $this->escrituras++;
+        $this->tabs[$tab]['filas'][$indice] = array_values($fila);
     }
 }
 
@@ -215,6 +230,52 @@ foreach (glob($dir . '/*.json') ?: [] as $f) {
     unlink($f);
 }
 rmdir($dir);
+
+/*
+ * Escribir ACTUALIZA el snapshot en vez de invalidarlo.
+ *
+ * Antes se purgaba la pestaña: al asignar un participante, la búsqueda que
+ * seguía releía `Asistencias` (3.872 filas) de Google — casi un segundo y
+ * medio. Si sabemos exactamente qué fila se agregó o cambió, no hay por qué
+ * releer todo. Y si no hay snapshot vivo, se purga y la próxima lectura va a
+ * la fuente, como siempre.
+ */
+Prueba::grupo('al escribir se actualiza el snapshot, no se relee la hoja');
+
+$dirEsc = sys_get_temp_dir() . '/asistencia-cache-esc-' . bin2hex(random_bytes(4));
+mkdir($dirEsc, 0777, true);
+$internaEsc = new ConexionContadora();
+$cacheEsc = new CacheConexion($internaEsc, $dirEsc, 60);
+
+$cacheEsc->leer('Asistencias');
+Prueba::igual(1, $internaEsc->lecturas, 'lectura inicial: va a la fuente');
+Prueba::igual(1, count(glob($dirEsc . '/asistencias-*.json')), 'queda un snapshot de Asistencias');
+
+$cacheEsc->agregarFila('Asistencias', ['2', '20']);
+Prueba::igual(1, $internaEsc->escrituras, 'la fila se escribió en la fuente');
+$leidos = $cacheEsc->leer('Asistencias');
+Prueba::igual(1, $internaEsc->lecturas, 'agregar una fila NO obliga a releer la hoja');
+Prueba::igual(2, count($leidos['filas']), 'el snapshot ya trae la fila nueva');
+Prueba::igual(['2', '20'], $leidos['filas'][1], 'y es exactamente la fila escrita');
+Prueba::igual(1, count(glob($dirEsc . '/asistencias-*.json')), 'el snapshot viejo se reemplazó (no quedan dos)');
+
+$cacheEsc->actualizarFila('Asistencias', 0, ['1', '21']);
+$leidos = $cacheEsc->leer('Asistencias');
+Prueba::igual(1, $internaEsc->lecturas, 'actualizar una fila tampoco relee la hoja');
+Prueba::igual(['1', '21'], $leidos['filas'][0], 'el snapshot trae la fila actualizada');
+
+/* Con el TTL vencido no se extiende la vida de un snapshot viejo. */
+$cacheVencida = new CacheConexion($internaEsc, $dirEsc, 0);
+$cacheVencida->agregarFila('Asistencias', ['3', '20']);
+Prueba::igual(0, count(glob($dirEsc . '/asistencias-*.json')), 'snapshot vencido: se purga en vez de refrescarlo');
+$lecturasAntesEsc = $internaEsc->lecturas;
+$cacheVencida->leer('Asistencias');
+Prueba::igual($lecturasAntesEsc + 1, $internaEsc->lecturas, 'y la próxima lectura va a la fuente');
+
+foreach (glob($dirEsc . '/*.json') ?: [] as $f) {
+    unlink($f);
+}
+rmdir($dirEsc);
 
 // --------------------------------------------------------------------------
 /*
