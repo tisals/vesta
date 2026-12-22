@@ -17,10 +17,11 @@ Mercury es el **gateway**: valida el token de destino, saca el `crm_token` de lo
 claims y reenvía la consulta al CRM. **El CRM nunca queda expuesto** y la app no
 conoce su URL: habla con Mercury.
 
-El SSO lo abre el hub (Janus): `GET /api/v1/sso/launch?app=vesta` responde `302` a
+El SSO lo abre el portal de entrada: `GET /api/v1/sso/launch?app=vesta` responde `302` a
 `https://vesta.tecnoinnsoft.com/sso/callback?code=...` y la app canjea el code
-contra Mercury. Mientras el hub no esté expuesto en producción, la app tiene su
-propio login temporal (`SSO_LOGIN_TEMPORAL=1` → `/sso/login`).
+contra Mercury. Mientras el portal de entrada no esté expuesto en producción, la app
+tiene su propio login temporal (`SSO_LOGIN_TEMPORAL=1` → `/sso/login`), que acepta
+el correo o el teléfono.
 
 ## Qué hay en el repo
 

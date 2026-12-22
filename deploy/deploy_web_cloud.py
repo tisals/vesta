@@ -224,9 +224,10 @@ def main():
         # que el CRM_BASE_URL sobra y confunde: se borra del .env.
         run(client, "sed -i '/^CRM_BASE_URL=/d' %s/.env" % app_home)
 
-        # Login temporal (puente mientras el shell del hub no esta expuesto en
-        # produccion): la app pide correo y contrasena a Mercury (/auth/login)
-        # y abre su propia sesion. Se apaga con SSO_LOGIN_TEMPORAL=0.
+        # Login temporal (puente mientras el portal de entrada no resuelve el
+        # reingreso por SSO): la app pide el identificador (correo o telefono) y
+        # la contrasena a Mercury (/auth/login) y abre su propia sesion. Se
+        # apaga con SSO_LOGIN_TEMPORAL=0.
         set_env_value(client, "%s/.env" % app_home, "SSO_LOGIN_TEMPORAL",
                       os.environ.get("VESTA_SSO_LOGIN_TEMPORAL", "1"))
 

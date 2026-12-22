@@ -519,14 +519,14 @@ Risk: item 3 (contrato de la API: `meta` puede venir null y `retirados` pasa a l
 - `src/SsoToken.php`: verificación local del JWT HS256 (firma con `hash_equals`, `aud` = slug de la app, `exp` vigente, algoritmo `none` rechazado) — sin `aud`, un token emitido para otro módulo pasaba `/me/identity` y se aceptaba como identidad de esta app.
 - `src/SsoAuth.php`: sesión con cookie `HttpOnly`/`SameSite=Lax`/`Secure` según HTTPS, `session_regenerate_id` al guardar y al cerrar (session fixation), identidad en sesión, `return_to` restringido a caminos internos (nada de `//host` ni URLs absolutas: redirect abierto) y URL de reingreso con `lanzar` + `return_to` como hace Faro.
 - `src/SsoNoAutenticado.php` + guarda en `public/index.php`: las 9 rutas de datos (`/api/evaluaciones`, `/api/cobertura`, `/api/resultados`, `/api/faltantes`, `/api/cruce`, `/foto/{id}`, `/api/push`, `/api/correcciones` y la página legacy) exigen sesión y responden **401 con la URL de reingreso**. Quedan públicas solo `/api/salud`, `/api/me`, `/sso/callback`, `/sso/logout` y el callback de OAuth de Google.
-- La PWA maneja el 401: si viene `loginUrl`, lleva al login del hub en vez de mostrar un error pelado.
+- La PWA maneja el 401: si viene `loginUrl`, lleva al login en vez de mostrar un error pelado.
 - `.env.example` con los nombres reales (`MERCURIO_BASE_URL`, `SSO_APP_SLUG`, `SSO_APP_SECRET`, `SSO_JWT_SECRET`, `SSO_SHELL_URL`, `SSO_REQUIRED`) y sin los IDs de spreadsheets, que viven solo en `.env`.
 
 **Comportamiento**: sin esas variables, el módulo se sigue sirviendo abierto (para trabajar en local) y deja una advertencia en `php_error.log`: "se sirve SIN SSO… No publiques el módulo así". Con `SSO_REQUIRED=1` el guard se fuerza aunque no haya broker.
 
 **Verificación**: `sso.test.php` 37 asserts (contrato, reintentos, envelope, verificación de firma/audiencia/vencimiento, `return_to`); suite completa PHP 287 asserts y JS 63, verde. En vivo con el guard activo: las 9 rutas devuelven 401 con `loginUrl`, `/api/salud` sigue 200; sin SSO: las mismas rutas devuelven 200 con los datos de siempre (9 evaluaciones, maestra 3170, 1 fila de resultados).
 
-**Pendiente (decisión del owner)**: (1) los valores de `MERCURIO_BASE_URL`, `SSO_APP_SLUG`, `SSO_JWT_SECRET` y `SSO_SHELL_URL` en el `.env` del servidor; (2) el módulo `module.json` en el hub con `launchUrl` = `https://<subdominio>/sso/callback` y `targetOrigin`; (3) el aislamiento por cliente (S14): falta la columna `Usuarios.ClienteId` para atar cada usuario a su cliente, así que el guard autentica pero todavía no filtra por empresa.
+**Pendiente (decisión del owner)**: (1) los valores de `MERCURIO_BASE_URL`, `SSO_APP_SLUG`, `SSO_JWT_SECRET` y `SSO_SHELL_URL` en el `.env` del servidor; (2) el registro de la app en el portal de entrada con `launchUrl` = `https://<subdominio>/sso/callback` y `targetOrigin`; (3) el aislamiento por cliente (S14): falta la columna `Usuarios.ClienteId` para atar cada usuario a su cliente, así que el guard autentica pero todavía no filtra por empresa.
 
 Risk: item 2 (seguridad: las rutas de datos ahora exigen sesión cuando el SSO está configurado; cambia el contrato de acceso del API).
 
@@ -539,7 +539,7 @@ Risk: item 2 (seguridad: las rutas de datos ahora exigen sesión cuando el SSO e
 - `app_entidad` (app ↔ entidad, con `estado`): una entidad solo es visible si tiene la app en estado `Activo`.
 - `rol_id`: `SuperAdmin` / `Comercial` / `Operaciones` / `Finanzas`; **todos** los roles no-admin tienen la misma lista de vistas. El bypass de admin (`rol_id === 1`) existe **solo** para el catálogo de apps, **no** para los tenants: un admin sin filas en `entidad_usuario` recibe `apps` completo pero `tenants: []`. O sea: "admin ve todo" **no** es la semántica del CRM y no se puede suponer.
 
-**Cómo llega el alcance al módulo**: el hub no manda datos de entidad (`X-Tenant-Id` se ignora explícitamente) y el JWT del broker **no** lleva `tenant_id`. El `identity` del canje es solo `{id, email, nombres}`. Por lo tanto **el módulo tiene que llamar a `/me/identity` por su cuenta** (eso ya lo hace: `SsoBroker::identidad()`) y leer `data.tenants[]` = `{id, nombre, dominio, linea, apps}` + `data.user.rol_id`.
+**Cómo llega el alcance al módulo**: el portal de entrada no manda datos de entidad (`X-Tenant-Id` se ignora explícitamente) y el JWT del broker **no** lleva `tenant_id`. El `identity` del canje es solo `{id, email, nombres}`. Por lo tanto **el módulo tiene que llamar a `/me/identity` por su cuenta** (eso ya lo hace: `SsoBroker::identidad()`) y leer `data.tenants[]` = `{id, nombre, dominio, linea, apps}` + `data.user.rol_id`.
 
 **Diseño propuesto (a decidir por el owner)**:
 1. "Proveedor" y "cliente" **se derivan de la cantidad de tenants** (N>1 vs 1), porque el CRM no lo codifica. Queda como convención, no como dato.
@@ -551,7 +551,7 @@ Risk: item 2 (seguridad: las rutas de datos ahora exigen sesión cuando el SSO e
 **Bloqueos de infraestructura (no son código)**:
 1. El slug de la app debe entrar en la allowlist de Mercury (`config/apps_allowlist.py`): sin eso, `/me/identity` responde 503.
 2. `MERCURIO_SSO_APP_SECRETS_ASISTENCIA` sin provisionar en Mercury (hoy hay MINERVA, FAMA, CONCORDIA y TIS).
-3. `scope_label`: el CRM entrega `v2` y Mercury espera `v1` por defecto → la ruta viva lanza `ContractViolation` y responde 503. Hay que fijar `SAILUS_SCOPE_LABEL=v2` (o el equivalente de Janus, `JANUS_MERCURIO_EXPECTED_SCOPE_LABEL`).
+3. `scope_label`: el CRM entrega `v2` y Mercury espera `v1` por defecto → la ruta viva lanza `ContractViolation` y responde 503. Hay que fijar `SAILUS_SCOPE_LABEL=v2` (o el equivalente del portal, `JANUS_MERCURIO_EXPECTED_SCOPE_LABEL`).
 
 **Nota**: mientras tanto, el guard de sesión ya está puesto: sin sesión no se devuelve cobertura, resultados, fotos ni el cruce. Lo que falta es *quién ve qué cliente*, no si está abierto.
 
@@ -600,7 +600,7 @@ Salta un paso: `/me/identity` devuelve el tenant como `{id, nombre, dominio, lin
 - **(b) código**: el mismo bypass de admin en `tenantsDe()` que ya tiene `appsDe()`. Es lo que se recomienda: no hay que recordar attachar nada, y el módulo recibe los tenants correctos por la vía normal.
 En los dos casos, **el módulo no inventa la política**: aplica lo que el CRM entregue, y si no puede resolver el NIT de un tenant, lo reporta en vez de adivinar.
 
-**Estado del onboarding (informado por el owner, rama del hub)**: módulo onboardeado con `apps/frontend/scripts/onboard-app.mjs asistencia --launch-url="https://asistencia.tecnoinnsoft.com/sso/callback" --entidades=2438,2593`, **sin** `module.json` en Janus (S3): la tarjeta y el destino salen de la fila en minerva. Se arregló un bug preexistente en Mercury (`apply_contract_guard` llamaba `redis_store.get()` sin `await` → caía al seed de 13 slugs y rechazaba el bundle): rama `fix/identity-allowlist-async`. Verificado: `/me/identity` → 200 con 15 apps, y `/api/v1/sso/launch?app=asistencia` → 302 a `https://asistencia.tecnoinnsoft.com/sso/callback?code=…&return_to=%2F&state=…`.
+**Estado del onboarding (informado por el owner, rama del portal de entrada)**: módulo onboardeado con `apps/frontend/scripts/onboard-app.mjs asistencia --launch-url="https://asistencia.tecnoinnsoft.com/sso/callback" --entidades=2438,2593`, **sin** `module.json` en el portal de entrada (S3): la tarjeta y el destino salen de la fila en minerva. Se arregló un bug preexistente en Mercury (`apply_contract_guard` llamaba `redis_store.get()` sin `await` → caía al seed de 13 slugs y rechazaba el bundle): rama `fix/identity-allowlist-async`. Verificado: `/me/identity` → 200 con 15 apps, y `/api/v1/sso/launch?app=asistencia` → 302 a `https://asistencia.tecnoinnsoft.com/sso/callback?code=…&return_to=%2F&state=…`.
 
 Risk: none (investigación; no cambia código).
 
@@ -621,7 +621,7 @@ Risk: none (investigación; no cambia código).
 
 **Verificación**: PHP 318 asserts y JS 64 tests, todo verde. Contra la **hoja real**: 9 clientes leídos de `Empresas`; con un NIT de CRM de AvVillas (`860035827`) el permitido es ese y los otros 8 aparecen como `sin_crm`; la variante de 9 dígitos (`901940570`) resuelve al NIT de la hoja (`9019405708`); `puedeVer('8f90ad9f')` true con AvVillas y false con el NIT de ATECNO.
 
-**Estado con el `.env` local**: el owner ya puso `MERCURIO_BASE_URL=http://mercurio-fastapi-dev:8000` y `SSO_APP_SLUG=asistencia`, así que **el guard está activo**: las rutas de datos devuelven 401 sin sesión. Falta `SSO_SHELL_URL` (sin él el módulo no sabe a dónde mandar al usuario: ahora lo dice explícitamente en el 401 en vez de armar un loop) y `CRM_BASE_URL` (sin él el alcance por cliente queda vacío → fail closed). La URL del broker es la interna de Docker: desde esta máquina no se alcanza; desde la red del hub sí.
+**Estado con el `.env` local**: el owner ya puso `MERCURIO_BASE_URL=http://mercurio-fastapi-dev:8000` y `SSO_APP_SLUG=asistencia`, así que **el guard está activo**: las rutas de datos devuelven 401 sin sesión. Falta `SSO_SHELL_URL` (sin él el módulo no sabe a dónde mandar al usuario: ahora lo dice explícitamente en el 401 en vez de armar un loop) y `CRM_BASE_URL` (sin él el alcance por cliente queda vacío → fail closed). La URL del broker es la interna de Docker: desde esta máquina no se alcanza; desde la red del portal sí.
 
 **Lo que sigue Depending del CRM** (no del módulo): la política de admin — el bypass en `IdentidadTenantService::tenantsDe()` o el marcador explícito de alcance — y el registro en `entidad_usuario` de los usuarios que deben ver cada cliente.
 
@@ -629,21 +629,21 @@ Risk: item 2 (seguridad: las rutas de datos ahora filtran por cliente cuando el 
 
 ### L22 — 2026-12-17 — Vesta viva en producción, con datos reales
 
-**Qué es**: la app de lectura BRP se despliega como microapp propia en `https://vesta.tecnoinnsoft.com` (Hostinger Web Cloud, LiteSpeed), con el front estático en `/pwa/` y la API en el mismo proceso PHP (`public/index.php`). El hub (Janus) NO está expuesto en producción: la app se sirve sola.
+**Qué es**: la app de lectura BRP se despliega como microapp propia en `https://vesta.tecnoinnsoft.com` (Hostinger Web Cloud, LiteSpeed), con el front estático en `/pwa/` y la API en el mismo proceso PHP (`public/index.php`). El portal de entrada NO está expuesto en producción: la app se sirve sola.
 
 **El camino de los datos**: `vesta → mercury → crm → mercury → vesta`. Mercury es el gateway: valida el token de destino, saca el `crm_token` de los claims y reenvía al CRM. **El CRM nunca queda expuesto** y la app no tiene `CRM_BASE_URL` (usa `AlcanceCliente` contra el gateway).
 
-**El registro de la app**: una fila en la tabla `apps` de minerva (slug `vesta`, `launch_url` = `https://vesta.tecnoinnsoft.com/sso/callback`) + las filas en `app_entidad` + regenerar el manifiesto/cache. **No se toca Janus.**
+**El registro de la app**: una fila en la tabla `apps` de minerva (slug `vesta`, `launch_url` = `https://vesta.tecnoinnsoft.com/sso/callback`) + las filas en `app_entidad` + regenerar el manifiesto/cache. **No se toca el portal de entrada.**
 
 **Verificado contra la hoja real** (evaluación `8f90ad9f`, AvVillas 2026): `/api/me` → 4 tenants (2391, 9236, 2438, 2593) y `alcance.nits = ["9019405708","860035827"]`; `/api/evaluaciones` → 2 evaluaciones (`886CAAED` BRP Aval 2026 con padrón 711 y `8f90ad9f` Afrontamiento AvVillas 2026 con padrón 3.426); `/api/cobertura`, `/api/resultados` y `/api/faltantes` → 200 con datos.
 
 **Lo que faltaba para que el usuario viera sus clientes**: la membresía en el CRM (`entidad_usuario`), no solo la asignación de la app. El superadmin ve todas las `app_entidad` de la app; los demás ven las entidades de las que son miembros.
 
-### L23 — 2026-12-17 — login temporal: el reingreso sin hub
+### L23 — 2026-12-17 — login temporal: el reingreso sin portal de entrada
 
 **El dilema**: el reingreso de la app apuntaba a `SSO_SHELL_URL` (`https://janus.tecnoinnsoft.com`), que no está expuesto (000). Mientras la sesión viviera, todo andaba; cuando venciera, no había forma de volver a entrar.
 
-**Decisión del usuario**: en vez de exponer el hub, una pantalla de login temporal en la app.
+**Decisión del usuario**: en vez de exponer el portal de entrada, una pantalla de login temporal en la app.
 
 **Implementado** (commit `bba1345`): `SSO_LOGIN_TEMPORAL=1` enciende `GET/POST /sso/login` (pantalla en `src/SsoLoginPage.php`, sin JS). El POST llama a `POST {MERCURIO_BASE_URL}/auth/login` → el JWT de Mercury → `SsoBroker::identidad()` → `AlcanceCliente::permisosDeApp()` → `SsoAuth::guardarIdentidad()` → redirect a `/pwa/`. `loginUrl()` devuelve `/sso/login?return_to=…` cuando el flag está prendido, y `/sso/logout` vuelve al login.
 
@@ -664,7 +664,7 @@ Risk: item 2 (seguridad: las rutas de datos ahora filtran por cliente cuando el 
 
 **Comparación contra el baseline** (worktree limpio, mismos archivos): baseline **15 fallas**, con el fix **14** (arregla una previa) y los 4 casos nuevos en verde → **ninguna regresión**.
 
-**Verificado tras reiniciar el broker**: clave correcta → 200 con JWT; clave incorrecta (caché frío) → **401 `invalid_credentials`**; el launch por el hub sigue dando code y la app abre sesión.
+**Verificado tras reiniciar el broker**: clave correcta → 200 con JWT; clave incorrecta (caché frío) → **401 `invalid_credentials`**; el launch por el portal de entrada sigue dando code y la app abre sesión.
 
 ### L25 — 2026-12-17 — la PWA no arrancaba en el navegador
 
@@ -750,13 +750,13 @@ Risk: item 2 (seguridad: las rutas de datos ahora filtran por cliente cuando el 
 **El `README` del repo** cuenta qué es la app, el camino de los datos (`vesta → mercury → crm → mercury → vesta`), cómo correrla, los tests, el deploy y **de dónde salen los cortes de riesgo** (el Manual general de la Batería, partes 1 a 4).
 ### L31 — 2026-12-17 — actualización del plan original: qué cierra la publicación en Vesta
 
-**Contexto**: el módulo quedó **publicado en `vesta.tecnoinnsoft.com`** (la tarjeta sale de la fila en minerva; no hay `module.json` en Janus) y hay **acceso de admin y de cliente desde el CRM con login temporal** (`SSO_LOGIN_TEMPORAL=1` → `/sso/login`). Esta entrada actualiza la tabla de tareas, que seguía con el estado del plan original.
+**Contexto**: el módulo quedó **publicado en `vesta.tecnoinnsoft.com`** (la tarjeta sale de la fila en minerva; no hay `module.json` en el portal de entrada) y hay **acceso de admin y de cliente desde el CRM con login temporal** (`SSO_LOGIN_TEMPORAL=1` → `/sso/login`). Esta entrada actualiza la tabla de tareas, que seguía con el estado del plan original.
 
 **Fases que cierra**:
 
 | Fase | Antes | Ahora |
 |---|---|---|
-| **T9** — cierre: despliegue + acceso | diferido | **cerrado en su versión actual**: desplegado y funcionando con identidad del CRM. El reingreso es por login temporal (el shell del hub `janus.tecnoinnsoft.com` no está expuesto), así que el flujo no depende de que el hub esté público. |
+| **T9** — cierre: despliegue + acceso | diferido | **cerrado en su versión actual**: desplegado y funcionando con identidad del CRM. El reingreso es por login temporal (el portal de entrada, `janus.tecnoinnsoft.com`, no está expuesto), así que el flujo no depende de que el portal esté público. |
 | **T10** — script de despliegue | diferido | **cerrado**: `deploy/deploy_web_cloud.py`, que sube `src/` y `public/` **desde el repo** (L26: antes subía una copia y los fixes no llegaban). |
 | **T11** — baremos oficiales | diferido | **cerrado** (L28): cortes del Manual general de la Batería, factor por factor y por nivel ocupacional. 173/174 coinciden con el nivel del dato (antes 116/174). |
 | **T12** — superficie publicada del Sheet | diferido (urgente) | **cerrado por otra vía**: el Sheet **no está publicado** — todas las pestañas devuelven 401 — y la cara pública es el Benchmark BRP estático (L30). La PII de `Empleados` (4.519 personas) no está expuesta. |
@@ -766,7 +766,7 @@ Risk: item 2 (seguridad: las rutas de datos ahora filtran por cliente cuando el 
 
 **Dos hallazgos de seguridad que quedan visibles**:
 1. **Mercury aceptaba cualquier contraseña** (L24): el canje al CRM saltaba la validación de contraseña cuando la identidad venía afirmada por servicio. Corregido en Mercury (`881c0f2`), con la aserción de servicio explícita y OFF por defecto, la caché del canje indexada por credenciales (HMAC de email+contraseña) y tests. Verificado: contraseña incorrecta → 401 `invalid_credentials`.
-2. **El login temporal expone la ruta de contraseña del CRM**: es una pantalla propia del módulo, pensada para mientras el hub no esté expuesto. Cuando el shell del hub esté disponible, es el camino a usar.
+2. **El login temporal expone la ruta de contraseña del CRM**: es una pantalla propia del módulo, pensada para mientras el portal de entrada no esté expuesto. Cuando el portal esté disponible, es el camino a usar.
 
 **Lo que NO cierra (queda abierto, con dueño)**:
 - **T7 / S8 — el listado de pendientes por programar**: es el pedido más citado ("los que todavía no han entrado a la asistencia"). No está implementado: ni las sesiones sin cerrar (`Programaciones.Estado ≠ 9`) ni las personas sin agendar. Es la fase más pesada que queda.

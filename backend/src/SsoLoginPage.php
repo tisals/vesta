@@ -2,10 +2,11 @@
 /**
  * SsoLoginPage — pantalla de login temporal de Vesta.
  *
- * Es un puente mientras el shell del hub no está expuesto en producción: el
- * formulario pide correo y contraseña y los manda a `POST /sso/login`, que
- * valida contra Mercury (`POST /auth/login`) y abre la sesión de la app con el
- * mismo flujo de identidad y alcance que el callback del SSO.
+ * Es un puente mientras el portal de entrada no resuelve el reingreso por
+ * SSO: el formulario pide el identificador (el correo o el teléfono) y la
+ * contraseña y los manda a `POST /sso/login`, que valida contra Mercury
+ * (`POST /auth/login`) y abre la sesión de la app con el mismo flujo de
+ * identidad y alcance que el callback del SSO.
  *
  * No guarda cuentas ni contraseñas: solo pinta el formulario.
  */
@@ -84,7 +85,7 @@ final class SsoLoginPage
   .sub { margin: 0 0 20px; font-size: .9rem; color: #5b6b68; }
   label { display: block; font-size: .85rem; font-weight: 600; margin: 0 0 6px; }
   .campo { margin-bottom: 16px; }
-  input[type="email"], input[type="password"] {
+  input[type="text"], input[type="password"] {
     width: 100%; padding: 11px 12px; font-size: 1rem; border-radius: 9px;
     border: 1px solid #c4cfcc; background: #fff; color: inherit;
   }

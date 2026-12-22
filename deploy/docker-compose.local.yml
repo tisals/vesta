@@ -8,8 +8,8 @@
 #   MERCURIO_BASE_URL=http://mercurio-fastapi-dev:8000
 #   CRM_BASE_URL=http://minerva-backend
 #
-# El hub dev la abre con JANUS_DEV_LAUNCH_URLS (ver apps/frontend/compose en
-# Janus): {"vesta":"http://localhost:8010/sso/callback"}.
+# El portal de entrada abre la app en /sso/callback?code=... (en dev, con el
+# launcher que este usando el portal).
 #
 # El document root es /var/www/html/public y el runtime (src, vendor, .env) es
 # su HERMANO: por eso la app completa se monta en /var/www/html.
@@ -29,10 +29,11 @@ services:
       CRM_BASE_URL: http://minerva-backend
       # La app que abre esta microapp en el catalogo.
       SSO_APP_SLUG: vesta
-      # El login temporal (la pantalla propia de la app) mientras el hub no
-      # esta expuesto en produccion. Sin esto, /sso/login manda al shell.
+      # El login temporal (la pantalla propia de la app) mientras el portal de
+      # entrada no resuelve el reingreso por SSO. Sin esto, /sso/login manda al
+      # portal.
       SSO_LOGIN_TEMPORAL: "1"
-      # El hub de dev, para el reingreso.
+      # El portal de entrada, para el reingreso.
       SSO_SHELL_URL: http://localhost:5176/?lanzar=vesta
     # mod_rewrite + AllowOverride + DocumentRoot: sin esto el .htaccess del
     # bundle no enruta (todo da 404) y el docroot apunta al runtime, no al

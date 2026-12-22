@@ -104,10 +104,10 @@ final class SsoBroker
     /**
      * Cambia identificador y contrasena por el JWT de sesion del broker.
      *
-     * Es el mismo POST /auth/login que usa el hub: devuelve el access_token que
-     * trae el `crm_token` en sus claims (y que aceptan /me/identity y
-     * /me/apps/{slug}/permisos). Sirve para el login temporal de Vesta mientras
-     * el hub no esta expuesto en produccion.
+     * Es el POST /auth/login del broker: devuelve el access_token que trae el
+     * `crm_token` en sus claims (y que aceptan /me/identity y
+     * /me/apps/{slug}/permisos). Sirve para el login temporal de Vesta, que
+     * pregunta el identificador y la contrasena directamente.
      *
      * El identificador es el CORREO o el TELEFONO de la persona: el broker
      * decide en que campo va (el CRM lo resuelve y lo normaliza).
