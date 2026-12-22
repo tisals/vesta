@@ -305,10 +305,13 @@ $router->get('/api/cobertura', $protegido(function () use ($capa, $json, $enAlca
  * Resuelve el alcance por cliente de un token de Mercury: le pide al gateway
  * los NITs de las entidades del usuario y los cruza con la pestaña Empresas.
  *
- * @return array{nits:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>, error:?string}
+ * @return array{nits:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>, sin_identificacion:array<int,string>, por_nombre:array<int,string>, recibidos:int, error:?string}
  */
 $resolverAlcance = static function (string $token) use ($capa): array {
-    $alcance = ['nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'error' => null];
+    $alcance = [
+        'nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'sin_identificacion' => [],
+        'por_nombre' => [], 'recibidos' => 0, 'error' => null,
+    ];
     if (App\SsoAuth::gatewayUrl() === '') {
         $alcance['error'] = 'falta MERCURIO_BASE_URL: no se puede resolver el alcance por cliente';
         return $alcance;
@@ -320,7 +323,8 @@ $resolverAlcance = static function (string $token) use ($capa): array {
      */
     $gateway = new App\AlcanceCliente(App\SsoAuth::gatewayUrl(), App\SsoAuth::appSlug());
     $permisos = $gateway->permisosDeApp($token);
-    $alcance = App\Alcance::resolver($capa(), $permisos['nits']);
+    $alcance = App\Alcance::resolver($capa(), $permisos['nits'], $permisos['sin_identificacion'] ?? []);
+    $alcance['recibidos'] = (int)($permisos['recibidos'] ?? 0);
     $alcance['error'] = $permisos['error'];
     return $alcance;
 };

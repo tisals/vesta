@@ -253,11 +253,14 @@ final class SsoAuth
      * El alcance completo, para poder reportarlo: a qué clientes tiene
      * acceso, cuáles no se pudieron emparejar y por qué.
      *
-     * @return array{nits:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>, error:?string}
+     * @return array{nits:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>, sin_identificacion:array<int,string>, por_nombre:array<int,string>, recibidos:int, error:?string}
      */
     public static function alcance(): array
     {
-        $vacio = ['nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'error' => null];
+        $vacio = [
+            'nits' => [], 'sin_cliente' => [], 'sin_crm' => [], 'sin_identificacion' => [],
+            'por_nombre' => [], 'recibidos' => 0, 'error' => null,
+        ];
         if (!self::exigirSesionActiva()) {
             return $vacio;
         }
@@ -272,6 +275,11 @@ final class SsoAuth
                 : (is_array($alcance['nits'] ?? null) ? $alcance['nits'] : []),
             'sin_cliente' => is_array($alcance['sin_cliente'] ?? null) ? $alcance['sin_cliente'] : [],
             'sin_crm' => is_array($alcance['sin_crm'] ?? null) ? $alcance['sin_crm'] : [],
+            'sin_identificacion' => is_array($alcance['sin_identificacion'] ?? null)
+                ? $alcance['sin_identificacion']
+                : [],
+            'por_nombre' => is_array($alcance['por_nombre'] ?? null) ? $alcance['por_nombre'] : [],
+            'recibidos' => (int)($alcance['recibidos'] ?? 0),
             'error' => isset($alcance['error']) ? (string)$alcance['error'] : null,
         ];
     }
@@ -327,6 +335,9 @@ final class SsoAuth
                 'nits' => array_values($alcance['nits'] ?? $alcance['permitidos'] ?? []),
                 'sin_cliente' => array_values($alcance['sin_cliente'] ?? []),
                 'sin_crm' => array_values($alcance['sin_crm'] ?? []),
+                'sin_identificacion' => array_values($alcance['sin_identificacion'] ?? []),
+                'por_nombre' => array_values($alcance['por_nombre'] ?? []),
+                'recibidos' => (int)($alcance['recibidos'] ?? 0),
                 'error' => $alcance['error'] ?? null,
             ],
         ];

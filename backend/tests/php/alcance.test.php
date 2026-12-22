@@ -153,6 +153,65 @@ $gateway = new AlcanceCliente('https://mercury.test', 'vesta', static function (
 $permisos = $gateway->permisosDeApp('token-sanctum');
 Prueba::afirmar($permisos['ok'], 'la llamada al gateway responde');
 Prueba::igual(['860035827', '830057687'], $permisos['nits'], 'y trae los NITs de las entidades con la app activa');
+Prueba::igual(2, $permisos['recibidos'], 'y cuenta las filas que le llegan');
+Prueba::igual([], $permisos['sin_identificacion'], 'cuando todas traen NIT, no hay ninguna sin identificar');
+
+Prueba::grupo('una entidad que llega SIN NIT se reporta, no se pierde en silencio');
+
+$gatewaySinNit = new AlcanceCliente('https://mercury.test', 'vesta', static function (): ?array {
+    return ['estado' => 200, 'cuerpo' => (string)json_encode([
+        'success' => true,
+        'data' => [
+            'app' => ['id' => 8, 'slug' => 'vesta'],
+            'permisos' => [
+                ['entidad_id' => 2197, 'entidad_nombre' => 'Aval Valor Compartido SAS', 'identificacion' => '', 'estado' => 'Activo'],
+                ['entidad_id' => 2593, 'entidad_nombre' => 'Tecnoinnsoft SAS BIC', 'identificacion' => '830057687', 'estado' => 'Activo'],
+            ],
+            'total_entidades' => 2,
+        ],
+    ])];
+});
+$sinNit = $gatewaySinNit->permisosDeApp('token-sanctum');
+Prueba::igual(2, $sinNit['recibidos'], 'el gateway cuenta las filas que le llegan');
+Prueba::igual(['830057687'], $sinNit['nits'], 'y saca el NIT de las que lo traen');
+Prueba::igual(
+    [['entidad_id' => '2197', 'entidad_nombre' => 'Aval Valor Compartido SAS']],
+    $sinNit['sin_identificacion'],
+    'la que llega sin NIT se reporta con su entidad, no se descarta en silencio'
+);
+
+Prueba::grupo('la entidad sin NIT se empareja por nombre (y el emparejamiento queda a la vista)');
+
+$porNombre = Alcance::resolver(conexionAlcance(), ['830057687'], $sinNit['sin_identificacion']);
+Prueba::igual(
+    ['830057687', '9019405708'],
+    $porNombre['permitidos'],
+    'la entidad sin NIT se empareja con el cliente de la hoja por su nombre'
+);
+Prueba::igual(
+    ['Aval Valor Compartido SAS'],
+    $porNombre['por_nombre'],
+    'y el emparejamiento por nombre queda reportado'
+);
+Prueba::igual([], $porNombre['sin_identificacion'], 'no queda ninguna entidad sin resolver');
+
+$desconocida = Alcance::resolver(
+    conexionAlcance(),
+    [],
+    [['entidad_id' => '777', 'entidad_nombre' => 'Cliente Que No Existe']]
+);
+Prueba::igual([], $desconocida['permitidos'], 'un nombre que no esta en la hoja NO da acceso (fail closed)');
+Prueba::igual(
+    ['777'],
+    $desconocida['sin_identificacion'],
+    'y la entidad queda reportada como sin resolver'
+);
+
+Prueba::grupo('un NIT que no es numero se reporta, no se tira');
+
+$raro = Alcance::resolver(conexionAlcance(), ['sin-nit']);
+Prueba::igual(['sin-nit'], $raro['sin_cliente'], 'el NIT sin digitos se reporta como cliente desconocido');
+Prueba::igual([], $raro['permitidos'], 'y no da acceso a nada');
 
 $gatewayVacio = new AlcanceCliente('https://mercury.test', 'vesta', static fn(): ?array => ['estado' => 404, 'cuerpo' => '{"success":false,"error":"sin acceso"}']);
 $sinAcceso = $gatewayVacio->permisosDeApp('token-sanctum');
