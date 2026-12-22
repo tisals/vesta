@@ -1137,3 +1137,12 @@ Medición del owner tras L44: `asignar` 1,00–1,29 s; `buscar` 152–174 ms. La
 - Las rutas del texto se reescribieron al layout del repo de la app (`Asistencia/backend/...` → `backend/...`, igual `bench/`, `deploy/`, `Docs/`). Se dejan intactos: la cita textual del owner en S15 (que nombra `D:\desarrollo\janus-modulos\Asistencia`), el comando literal `git subtree split --prefix=Asistencia` y las referencias que nombran al monorepo de forma explícita.
 - El código fuente sigue en el monorepo (`Asistencia/`, rama `feature/asistencia-pwa-lectura`): el repo de la app es la entrega y este documento es su spec.
 - El encabezado ahora dice dónde vive el documento y cuál es la convención de rutas, para que el lector no lo confunda con la copia del monorepo.
+
+### L53 — 2026-12-22 — el login temporal pide correo o teléfono; la app se describe sin el portal
+
+**Pedido del owner (verbatim)**: «en el crm se implemento el login con telefono o correo, eso no lo hemos implementado para el login temporal. quita las observaciones que hablan de janus, al final tambien».
+
+- **El login temporal ya aceptaba los dos identificadores en el código, pero no en producción**: la pantalla pedía solo el correo porque el archivo desplegado (`src/SsoLoginPage.php`) era el anterior al cambio. La cadena estaba completa: la pantalla pide el identificador, el broker manda `email` o `telefono` según corresponda, Mercury acepta los dos campos y el CRM normaliza el teléfono antes de buscar. Lo que faltaba era que el despliegue llegara.
+- De paso, el campo identificador recuperó el formato: el selector de estilos era `input[type="email"]` y el campo pasó a `type="text"`, así que se veía sin formato.
+- **Menciones al portal retiradas** (15 en este documento, más los comentarios del código, el runbook de deploy y el README): la app se describe por lo que es, con su portal de entrada. Se conservan a propósito: las citas textuales del owner, las referencias al monorepo y los valores reales de configuración (`SSO_SHELL_URL`, el host del portal).
+- Verificación: suite del monorepo PHP **650 asserts / 13 archivos** y JS **89/89**; `backend/` y `deploy/` de la rama del repo de la app **byte a byte** iguales al commit del monorepo; producción con la pantalla "Correo o teléfono" y `/api/salud` → `version: 1.7.6`. Issue #8 (`status:approved`, `type:bug`) y PR #9 (mergeados).
