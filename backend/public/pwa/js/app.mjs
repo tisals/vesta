@@ -237,7 +237,7 @@ export function avisoDeAlcance(alcance) {
   if (sinCliente.length > 0) {
     return 'Tu usuario tiene entidades en el CRM que no son clientes de este proceso: no hay datos que mostrar.';
   }
-  return 'No tenés clientes asignados en el CRM: no hay datos que mostrar.';
+  return 'No tienes clientes asignados en el CRM: no hay datos que mostrar.';
 }
 
 export function umbralMeta(evaluacion) {
@@ -530,7 +530,7 @@ export function validarSincronizacion(campos) {
   const sheetId = String(c.sheetId ?? '').trim();
   const programacionId = String(c.programacionId ?? '').trim();
   if (sheetId === '') return 'Falta el ID de la hoja de tabulación.';
-  if (programacionId === '') return 'Elegí la programación destino.';
+  if (programacionId === '') return 'Elige la programación destino.';
   return null;
 }
 
@@ -596,7 +596,7 @@ function iniciar() {
     try {
       respuesta = await fetch(url, { headers: { Accept: 'application/json' } });
     } catch {
-      throw new Error('No hay conexión con la API. Revisá la red o la URL de config.js.');
+      throw new Error('No hay conexión con la API. Revisa la red o la URL de config.js.');
     }
     const texto = await respuesta.text();
     let datos;
@@ -609,7 +609,7 @@ function iniciar() {
        * media hora de sospechar del backend.
        */
       const pista = respuesta.ok
-        ? ` La URL ${url} devolvió HTML, no JSON: revisá apiBase en config.js.`
+        ? ` La URL ${url} devolvió HTML, no JSON: revisa apiBase en config.js.`
         : '';
       throw new Error(`La API no devolvió JSON (HTTP ${respuesta.status}).${pista}`);
     }

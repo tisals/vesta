@@ -61,7 +61,7 @@ final class TabulacionDescarga
 
         if ($id === '' || preg_match('/^[A-Za-z0-9_-]{5,}$/', $id) !== 1) {
             throw new \RuntimeException(
-                'El id de la hoja de tabulación no es válido. Copiá el id largo de la URL '
+                'El id de la hoja de tabulación no es válido. Copia el id largo de la URL '
                 . '(https://docs.google.com/spreadsheets/d/<ID>/edit).'
             );
         }
@@ -121,8 +121,8 @@ final class TabulacionDescarga
         }
 
         throw new \RuntimeException(
-            'No se pudo leer la hoja de tabulación (' . $errorHttp . '). Publicá la hoja en la web '
-            . 'o compartila con el enlace, y revisá que el id sea el de la hoja de tabulación.'
+            'No se pudo leer la hoja de tabulación (' . $errorHttp . '). Publica la hoja en la web '
+            . 'o compártela con el enlace, y revisa que el id sea el de la hoja de tabulación.'
         );
     }
 

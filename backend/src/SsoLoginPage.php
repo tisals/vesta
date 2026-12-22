@@ -30,7 +30,7 @@ final class SsoLoginPage
 
         if ($challenge) {
             $subtitulo = 'Te enviamos un código a <strong>' . self::escapar($email)
-                . '</strong>. Ingresá el código para continuar.';
+                . '</strong>. Ingresa el código para continuar.';
             $formulario = '<form method="post" action="/sso/login">'
                 . '<input type="hidden" name="return_to" value="' . $retorno . '">'
                 . '<div class="campo">'
@@ -41,7 +41,7 @@ final class SsoLoginPage
                 . '<button type="submit">Verificar</button>'
                 . '</form>';
         } else {
-            $subtitulo = 'Ingresá con tu cuenta para ver la cobertura y los resultados.';
+            $subtitulo = 'Ingresa con tu cuenta para ver la cobertura y los resultados.';
             $formulario = '<form method="post" action="/sso/login">'
                 . '<input type="hidden" name="return_to" value="' . $retorno . '">'
                 . '<div class="campo">'

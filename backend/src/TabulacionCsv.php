@@ -44,7 +44,7 @@ final class TabulacionCsv
         }
         if (str_starts_with(ltrim($csv), '<')) {
             throw new \RuntimeException(
-                'La hoja de tabulación no devolvió un CSV (vino HTML): revisá que esté publicada '
+                'La hoja de tabulación no devolvió un CSV (vino HTML): revisa que esté publicada '
                 . 'o compartida con el enlace.'
             );
         }

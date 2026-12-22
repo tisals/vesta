@@ -172,7 +172,7 @@ class GoogleClientFactory
             return $client;
         }
 
-        throw new \RuntimeException('Todavia no hay autorizacion. Abrí /auth/login una vez.');
+        throw new \RuntimeException('Todavía no hay autorización. Abre /auth/login una vez.');
     }
 
     /** The URL the psychologist has to open to grant access. */
