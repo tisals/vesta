@@ -1146,3 +1146,13 @@ Medición del owner tras L44: `asignar` 1,00–1,29 s; `buscar` 152–174 ms. La
 - De paso, el campo identificador recuperó el formato: el selector de estilos era `input[type="email"]` y el campo pasó a `type="text"`, así que se veía sin formato.
 - **Menciones al portal retiradas** (15 en este documento, más los comentarios del código, el runbook de deploy y el README): la app se describe por lo que es, con su portal de entrada. Se conservan a propósito: las citas textuales del owner, las referencias al monorepo y los valores reales de configuración (`SSO_SHELL_URL`, el host del portal).
 - Verificación: suite del monorepo PHP **650 asserts / 13 archivos** y JS **89/89**; `backend/` y `deploy/` de la rama del repo de la app **byte a byte** iguales al commit del monorepo; producción con la pantalla "Correo o teléfono" y `/api/salud` → `version: 1.7.6`. Issue #8 (`status:approved`, `type:bug`) y PR #9 (mergeados).
+
+### L54 — 2026-12-22 — el copy de la app en español colombiano
+
+**Pedido del owner (verbatim)**: «esto es rioplatense no es de colombia» (sobre la pantalla de login: "Ingresá con tu cuenta para ver la cobertura y los resultados.").
+
+- **Regla de la casa**: la app es para Colombia. El copy visible y los mensajes de error van en español colombiano, sin voseo. Se corrigieron 11 cadenas: `Ingresá`→`Ingresa`, `Revisá`/`revisá`→`Revisa`/`revisa`, `Copiá`→`Copia`, `Probá`→`Prueba`, `Elegí`→`Elige`, `tenés`→`tienes`, `Publicá`→`Publica`, `compartila`→`compártela`, `Abrí`→`Abre`. De paso, el aviso de autorización de Google recuperó las tildes ("Todavía no hay autorización").
+- Alcance: `backend/src/SsoLoginPage.php`, `backend/public/pwa/js/app.mjs`, `backend/public/index.php`, `backend/src/TabulacionCsv.php`, `backend/src/TabulacionDescarga.php`, `backend/src/GoogleClientFactory.php` y las expectativas de `backend/tests/js/app.test.mjs`.
+- Método: primero se actualizaron las expectativas del test (rojo: el testfallen con el copy viejo) y después las cadenas (verde).
+- Verificación: suite del monorepo PHP **650 asserts / 13 archivos** y JS **89/89**; `backend/` de la rama del repo de la app **byte a byte** igual al commit del monorepo; producción con la pantalla "Ingresa con tu cuenta..." y `/api/salud` → `version: 1.7.7`. Issue #11 (`status:approved`, `type:bug`) y PR #12 (mergeados).
+- **Lección**: el copy de una app es parte del producto, no un detalle de redacción. El motor que escribe la app tiene que hablar el idioma del país donde se usa, o el voseo se cuela hasta la pantalla de login.
