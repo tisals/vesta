@@ -328,7 +328,7 @@ test('sin clientes asignados la app lo dice, en vez de mostrar tablas vacías', 
   assert.equal(avisoDeAlcance(null), null, 'sin SSO configurado no hay aviso');
   assert.match(
     String(avisoDeAlcance({ nits: [], sin_cliente: [], sin_crm: [], error: null })),
-    /No tenés clientes asignados/,
+    /No tienes clientes asignados/,
   );
   assert.match(
     String(avisoDeAlcance({ nits: [], sin_cliente: ['111'], sin_crm: [], error: null })),
@@ -573,7 +573,7 @@ test('la sincronización exige la hoja y la programación destino', () => {
   );
   assert.equal(
     validarSincronizacion({ sheetId: 'hoja-1', programacionId: '' }),
-    'Elegí la programación destino.',
+    'Elige la programación destino.',
   );
   assert.equal(validarSincronizacion({ sheetId: 'hoja-1', programacionId: 'prog-1' }), null);
   assert.equal(validarSincronizacion(null), 'Falta el ID de la hoja de tabulación.');

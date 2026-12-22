@@ -522,7 +522,7 @@ $router->post('/sso/login', function () use ($json, $capa, $resolverAlcance, $re
         header('Location: ' . $retorno, true, 302);
     } catch (Throwable $e) {
         error_log('asistencia/sso-login: ' . $e->getMessage());
-        $renderLogin('No se pudo iniciar sesión. Probá de nuevo.', $retorno, 500);
+        $renderLogin('No se pudo iniciar sesión. Prueba de nuevo.', $retorno, 500);
     }
 });
 
