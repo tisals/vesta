@@ -225,7 +225,7 @@ Prueba::igual('/', SsoAuth::retornoSeguro('//evil.example.com'), 'un protocolo-r
 Prueba::igual('/', SsoAuth::retornoSeguro('https://evil.example.com'), 'una URL absoluta se corta');
 Prueba::igual('/', SsoAuth::retornoSeguro(''), 'vacío vuelve a la raíz');
 Prueba::igual('/', SsoAuth::retornoSeguro('pwa'), 'un camino sin barra se corta');
-Prueba::igual('/', SsoAuth::retornoSeguro('/vesta'), 'un camino que la app no sirve (el del hub) vuelve a la raiz');
+Prueba::igual('/', SsoAuth::retornoSeguro('/vesta'), 'un camino que la app no sirve (el del portal) vuelve a la raiz');
 Prueba::igual('/control-asistencias', SsoAuth::retornoSeguro('/control-asistencias'), 'un camino que la app si sirve pasa');
 
 Prueba::grupo('el login temporal pide el JWT al broker (/auth/login)');
@@ -277,7 +277,7 @@ Prueba::grupo('con SSO_LOGIN_TEMPORAL el reingreso es la pantalla local');
 
 $shellPrevio = $_ENV['SSO_SHELL_URL'] ?? null;
 $temporalPrevio = $_ENV['SSO_LOGIN_TEMPORAL'] ?? null;
-$_ENV['SSO_SHELL_URL'] = 'https://janus.test';
+$_ENV['SSO_SHELL_URL'] = 'https://portal.test';
 $_ENV['SSO_LOGIN_TEMPORAL'] = '1';
 Prueba::afirmar(SsoAuth::loginTemporalHabilitado(), 'el flag enciende el login temporal');
 Prueba::igual(
@@ -294,9 +294,9 @@ Prueba::igual(
 unset($_ENV['SSO_LOGIN_TEMPORAL']);
 Prueba::afirmar(!SsoAuth::loginTemporalHabilitado(), 'sin flag, el login temporal queda apagado');
 Prueba::igual(
-    'https://janus.test?lanzar=asistencia&return_to=%2Fpwa%2F',
+    'https://portal.test?lanzar=asistencia&return_to=%2Fpwa%2F',
     SsoAuth::loginUrl('/pwa/'),
-    'sin flag, loginUrl sigue siendo el shell del hub'
+    'sin flag, loginUrl sigue siendo el portal de entrada'
 );
 
 if ($shellPrevio === null) { unset($_ENV['SSO_SHELL_URL']); } else { $_ENV['SSO_SHELL_URL'] = $shellPrevio; }

@@ -89,7 +89,7 @@ $exigirSesion = static function () use ($json): bool {
         $json([
             'ok' => false,
             'error' => $loginUrl === ''
-                ? 'No autenticado, y este servidor no tiene configurado el shell del hub para reingresar (SSO_SHELL_URL).'
+                ? 'No autenticado, y este servidor no tiene configurado el portal de entrada para reingresar (SSO_SHELL_URL).'
                 : 'No autenticado.',
             'loginUrl' => $loginUrl,
         ], 401);
@@ -329,8 +329,8 @@ $resolverAlcance = static function (string $token) use ($capa): array {
  * Callback del SSO: canjea el `code`, verifica el token del broker, pide la
  * identidad a /me/identity y abre sesión.
  *
- * El `return_to` lo manda el hub; solo puede ser un camino interno (nunca una
- * URL absoluta: sería un redirect abierto).
+ * El `return_to` lo manda el portal de entrada; solo puede ser un camino
+ * interno (nunca una URL absoluta: sería un redirect abierto).
  */
 $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): void {
     $code = trim((string)($_GET['code'] ?? ''));
@@ -420,9 +420,10 @@ $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): 
 });
 
 /**
- * Login temporal: pantalla local que pide correo y contraseña directamente a
- * Mercury (`POST /auth/login`). Es un puente mientras el shell del hub no está
- * expuesto en producción; se prende con `SSO_LOGIN_TEMPORAL=1`.
+ * Login temporal: pantalla local que pide el identificador (el correo o el
+ * teléfono) y la contraseña directamente a Mercury (`POST /auth/login`). Es un
+ * puente mientras el portal de entrada no resuelve el reingreso por SSO; se
+ * prende con `SSO_LOGIN_TEMPORAL=1`.
  */
 $renderLogin = static function (string $error = '', string $retorno = '/pwa/', int $estado = 200, bool $challenge = false, string $identificador = ''): void {
     http_response_code($estado);
@@ -551,7 +552,7 @@ $router->get('/api/me', function () use ($json): void {
         $json([
             'ok' => false,
             'error' => $loginUrl === ''
-                ? 'No autenticado, y este servidor no tiene configurado el shell del hub para reingresar (SSO_SHELL_URL).'
+                ? 'No autenticado, y este servidor no tiene configurado el portal de entrada para reingresar (SSO_SHELL_URL).'
                 : 'No autenticado.',
             'loginUrl' => $loginUrl,
         ], 401);
@@ -593,7 +594,7 @@ $router->get('/api/me', function () use ($json): void {
     ]);
 });
 
-/** Cierre de sesión: se olvida la identidad y se vuelve al shell del hub. */
+/** Cierre de sesión: se olvida la identidad y se vuelve al portal de entrada. */
 $router->get('/sso/logout', function () use ($capa): void {
     /*
      * Auditoría (S11): antes de borrar la sesión se cierra la MISMA fila de

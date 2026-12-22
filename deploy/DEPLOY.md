@@ -4,7 +4,7 @@ Vesta es una **microapp desacoplada**: su propio document root en
 `vesta.tecnoinnsoft.com`, sin WordPress y sin integracion con el CMS. El
 hosting solo aporta PHP (Apache/LiteSpeed) y el certificado TLS.
 
-El hub (Janus) la abre por SSO: `GET /api/v1/sso/launch?app=vesta` responde
+El portal de entrada la abre por SSO: `GET /api/v1/sso/launch?app=vesta` responde
 `302` a `https://vesta.tecnoinnsoft.com/sso/callback?code=...` y la app canjea
 el code contra Mercury.
 
@@ -41,7 +41,7 @@ Si el `.env` quedara dentro del document root, quedaria expuesto por web.
 | PHP | **8.1 o superior** (8.2/8.3 recomendado) | el selector de PHP del panel |
 | Extensiones | `json`, `curl`, `mbstring`, `openssl`, `pdo_mysql` (si `ASISTENCIA_CAPA=mysql`), `zip` | `google/apiclient` pide `curl` |
 | `mod_rewrite` | activo | sin el, el `.htaccess` no enruta y `/sso/callback` da 404 |
-| SSL | Let's Encrypt para `vesta.tecnoinnsoft.com` | sin TLS, el SSO del hub no puede abrir la app |
+| SSL | Let's Encrypt para `vesta.tecnoinnsoft.com` | sin TLS, el SSO no puede abrir la app |
 | `.htaccess` | permitido | en nginx puro las reglas van en el panel, no en el archivo |
 
 ## 3. Subida
@@ -129,7 +129,7 @@ apunta a `public_html/vesta/` y ahi adentro va todo. En ese caso:
    | `SSO_APP_SLUG` | `vesta` | el slug del catalogo de minerva (`apps.slug`) |
    | `MERCURIO_BASE_URL` | `https://mercurio.tecnoinnsoft.com` | broker en produccion |
    | `SSO_JWT_SECRET` | (secreto) | **el mismo** valor que `MERCURIO_JWT_SECRET` en el `.env` del broker |
-   | `SSO_SHELL_URL` | `https://janus.tecnoinnsoft.com` | shell del hub |
+   | `SSO_SHELL_URL` | `https://janus.tecnoinnsoft.com` | portal de entrada (reingreso) |
    | `SSO_REQUIRED` | `1` | fail closed |
    | `CRM_BASE_URL` | `https://crm.tecnoinnsoft.com` | alcance por cliente (NITs) |
 
@@ -163,7 +163,7 @@ curl -i https://vesta.tecnoinnsoft.com/pwa/
 #    (si responde 404, el .htaccess no esta enrurando)
 curl -i "https://vesta.tecnoinnsoft.com/sso/callback"
 
-# 4. El canje real, desde el hub
+# 4. El canje real, desde el portal de entrada
 curl -i -H "Authorization: Bearer <jwt>" \
   "https://janus.tecnoinnsoft.com/api/v1/sso/launch?app=vesta"
 # -> 302 https://vesta.tecnoinnsoft.com/sso/callback?code=...
@@ -229,7 +229,7 @@ Si dice *"falta el secreto del broker"*: `SSO_JWT_SECRET` no coincide con
 ## 7. Rollback
 
 La app es independiente del CMS: se baja el `public` del subdominio y se
-restaura el backup anterior. El hub no necesita cambios (el destino vive en
-minerva: `apps.launch_url` de la fila `vesta`). Si hay que cambiar el
-destino, se cambia **esa fila** y se regenera el manifiesto del hub
+restaura el backup anterior. El portal de entrada no necesita cambios (el destino
+vive en minerva: `apps.launch_url` de la fila `vesta`). Si hay que cambiar el
+destino, se cambia **esa fila** y se regenera el manifiesto del portal
 (`node apps/frontend/scripts/onboard-app.mjs vesta ...`).

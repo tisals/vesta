@@ -6,12 +6,12 @@
  * viene del broker (Mercury) y se valida contra `GET {MERCURIO_BASE_URL}/me/identity`.
  *
  * El flujo:
- *   1. El hub lanza el módulo a `/sso/callback?code=...&return_to=...`.
+ *   1. El portal de entrada abre la app en `/sso/callback?code=...&return_to=...`.
  *   2. El callback canjea el code por un token (`SsoBroker`), verifica la
  *      firma del token (`SsoToken`) y pide la identidad a `/me/identity`.
  *   3. La identidad (usuario + tenants + permisos) queda en la sesión.
  *   4. Las rutas de datos exigen esa sesión: sin ella, 401 con la URL del
- *      shell del hub para reingresar.
+ *      portal para reingresar.
  *
  * Lo que NO hace: no existe cuenta local, no se resuelve el tenant desde el
  * módulo (lo resuelve el token del broker) y no se firman tokens.
@@ -58,16 +58,16 @@ final class SsoAuth
     /**
      * ¿Está encendida la pantalla de login temporal?
      *
-     * `SSO_LOGIN_TEMPORAL=1` hace que el reingreso sea `/sso/login` (pide
-     * correo y contraseña directamente a Mercury) en vez del shell del hub,
-     * que hoy no está expuesto en producción. Es un puente, no el flujo final.
+     * `SSO_LOGIN_TEMPORAL=1` hace que el reingreso sea `/sso/login` (pide el
+     * identificador —el correo o el teléfono— y la contraseña directamente a
+     * Mercury) en vez del portal de entrada. Es un puente, no el flujo final.
      */
     public static function loginTemporalHabilitado(): bool
     {
         return Entorno::booleano('SSO_LOGIN_TEMPORAL');
     }
 
-    /** URL del shell del hub: a dónde se manda al usuario para reingresar. */
+    /** URL del portal de entrada: a dónde se manda al usuario para reingresar. */
     public static function shellUrl(): string
     {
         return trim((string)Entorno::leer('SSO_SHELL_URL', ''));
@@ -397,12 +397,12 @@ final class SsoAuth
     }
 
     /**
-     * URL para reingresar: el shell del hub con `lanzar` y `return_to`.
+     * URL para reingresar: el portal de entrada con `lanzar` y `return_to`.
      *
      * El `return_to` solo puede ser un camino interno: un "//evil.com" o un
      * "https://..." son un redirect abierto.
      *
-     * Si el shell del hub no está configurado, devuelve '': el módulo no sabe
+     * Si el portal de entrada no está configurado, devuelve '': la app no sabe
      * a dónde mandar al usuario, y mandar "/..." sería un loop.
      */
     public static function loginUrl(string $retorno = '/'): string
@@ -427,7 +427,7 @@ final class SsoAuth
     /**
      * Un `return_to` que solo puede ser un camino del propio sitio.
      *
-     * Y además un camino que la app SIRVE: el hub lanza la app con
+     * Y además un camino que la app SIRVE: el portal de entrada abre la app con
      * `return_to` = su propia ruta (`/vesta`), que en la app no existe (la app
      * sirve `/pwa/`). Sin este filtro, el login terminaba en un 404 en vez de
      * dejar al usuario en la PWA.
