@@ -76,11 +76,14 @@ final class Alcance
      * Cruza los NITs del usuario (del CRM) con el registro de clientes.
      *
      * @param array<int,string> $nits
-     * @return array{permitidos:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>}
+     * @param array<int,array{entidad_id?:string,entidad_nombre?:string}> $sinIdentificacion
+     *        entidades que el CRM devolvió SIN NIT: se emparejan por nombre.
+     * @return array{permitidos:array<int,string>, sin_cliente:array<int,string>, sin_crm:array<int,string>, sin_identificacion:array<int,string>, por_nombre:array<int,string>}
      */
-    public static function resolver(ConnectionLayer $conexion, array $nits): array
+    public static function resolver(ConnectionLayer $conexion, array $nits, array $sinIdentificacion = []): array
     {
         $registro = self::registro($conexion);
+        $porNombre = self::indicePorNombre($registro);
 
         $permitidos = [];
         $sinCliente = [];
@@ -89,6 +92,11 @@ final class Alcance
         foreach ($nits as $nit) {
             $clave = self::nitNormalizado($nit);
             if ($clave === '') {
+                // Un identificador que no es un NIT no se puede emparejar: se
+                // reporta, no se tira en silencio.
+                if (!in_array($nit, $sinCliente, true)) {
+                    $sinCliente[] = $nit;
+                }
                 continue;
             }
             if (!isset($registro[$clave])) {
@@ -105,6 +113,28 @@ final class Alcance
             $emparejados[$clave] = true;
         }
 
+        /*
+         * Entidades sin NIT: se emparejan por nombre con el registro de la
+         * hoja, y SOLO si el nombre corresponde a un unico cliente (si dos
+         * clientes se llamaran igual, no se sabe de quien es: fail closed).
+         */
+        $sinResolver = [];
+        $porNombreUsados = [];
+        foreach ($sinIdentificacion as $entidad) {
+            $nombre = trim((string)($entidad['entidad_nombre'] ?? ''));
+            $candidatos = $porNombre[CoverageService::normalizarTexto($nombre)] ?? [];
+            if (count($candidatos) === 1) {
+                $permitido = $candidatos[0];
+                if (!in_array($permitido, $permitidos, true)) {
+                    $permitidos[] = $permitido;
+                }
+                $emparejados[self::nitNormalizado($permitido)] = true;
+                $porNombreUsados[] = $nombre;
+                continue;
+            }
+            $sinResolver[] = trim((string)($entidad['entidad_id'] ?? ''));
+        }
+
         $sinCrm = [];
         foreach ($registro as $clave => $cliente) {
             if (!isset($emparejados[$clave])) {
@@ -116,7 +146,29 @@ final class Alcance
             'permitidos' => $permitidos,
             'sin_cliente' => $sinCliente,
             'sin_crm' => $sinCrm,
+            'sin_identificacion' => $sinResolver,
+            'por_nombre' => $porNombreUsados,
         ];
+    }
+
+    /**
+     * Nombre normalizado → NITs de la hoja. Un nombre con más de un cliente
+     * queda ambiguo: no se puede saber de quién es la entidad.
+     *
+     * @param array<string, array{nit:string, nombre:string, comercial:string}> $registro
+     * @return array<string, array<int,string>>
+     */
+    private static function indicePorNombre(array $registro): array
+    {
+        $indice = [];
+        foreach ($registro as $cliente) {
+            $nombre = CoverageService::normalizarTexto((string)$cliente['nombre']);
+            if ($nombre === '') {
+                continue;
+            }
+            $indice[$nombre][] = $cliente['nit'];
+        }
+        return $indice;
     }
 
     /** El NIT (`id_company`) de una evaluación, o null si no existe. */

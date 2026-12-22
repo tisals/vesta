@@ -86,21 +86,42 @@ final class AlcanceCliente
         }
 
         $nits = [];
+        $recibidos = 0;
+        $sinIdentificacion = [];
         foreach ($filas as $fila) {
             if (!is_array($fila)) {
                 continue;
             }
+            $recibidos++;
             $estadoPermiso = strtolower(trim((string)($fila['estado'] ?? '')));
             if ($estadoPermiso !== '' && $estadoPermiso !== 'activo') {
                 continue;
             }
             $nit = trim((string)($fila['identificacion'] ?? ''));
-            if ($nit !== '' && !in_array($nit, $nits, true)) {
+            if (Alcance::nitNormalizado($nit) === '') {
+                /*
+                 * La entidad llegó SIN NIT: no se descarta en silencio. Se
+                 * reporta con su nombre, porque el nombre es lo que permite
+                 * emparejarla con el registro de clientes de la hoja.
+                 */
+                $sinIdentificacion[] = [
+                    'entidad_id' => trim((string)($fila['entidad_id'] ?? '')),
+                    'entidad_nombre' => trim((string)($fila['entidad_nombre'] ?? '')),
+                ];
+                continue;
+            }
+            if (!in_array($nit, $nits, true)) {
                 $nits[] = $nit;
             }
         }
 
-        return ['ok' => true, 'nits' => $nits, 'error' => null];
+        return [
+            'ok' => true,
+            'nits' => $nits,
+            'error' => null,
+            'recibidos' => $recibidos,
+            'sin_identificacion' => $sinIdentificacion,
+        ];
     }
 
     /**
