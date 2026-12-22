@@ -178,6 +178,12 @@ const shell = [
   'cp -a /in/. /work/',
   'cd /work/vesta',
   'composer install --no-dev --optimize-autoloader --no-interaction --no-progress --no-scripts',
+  // El servidor web tiene que LEER el runtime: el .htaccess de un nivel
+  // arriba, el vendor/ y los fuentes. Sin esto, el composer install deja
+  // directorios en 700 y el Apache no puede ni traversearlos (403).
+  'find /work/vesta -type d -exec chmod 755 {} +',
+  'find /work/vesta -type f -exec chmod 644 {} +',
+  'find /work/vesta/vendor/bin -type f -exec chmod 755 {} + 2>/dev/null || true',
   'rm -rf /out/vesta',
   'cp -a /work/vesta /out/vesta',
 ].join(' && ');
