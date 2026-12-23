@@ -24,9 +24,15 @@ con `MERCURIO_JWT_SECRET` del broker).
 import argparse
 import base64
 import hashlib
+import json
 import os
+import shutil
+import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, ".."))
@@ -125,6 +131,93 @@ def local_secret():
                 if value:
                     return value
     raise SystemExit("el .env local de la app no tiene SSO_JWT_SECRET")
+
+
+def token_google_local():
+    """¿El refresh token de ESTE equipo sigue vivo?
+
+    Google revoca el refresh token si el usuario quita el acceso, si se rota
+    el secreto del cliente o por la politica de la app. Si esta muerto y se
+    sube al server, se pisa un token bueno y la app deja de leer la hoja
+    (error en cada login, sin explicacion). Por eso se comprueba ANTES de
+    subirlo, y si no sirve no se sube.
+
+    Devuelve (vivo, detalle). Nunca imprime el token.
+    """
+    secrets_dir = os.path.join(REPO, "backend", "secrets")
+    cliente_path = os.path.join(secrets_dir, "oauth-client.json")
+    token_path = os.path.join(secrets_dir, "tokens.json")
+    if not (os.path.exists(cliente_path) and os.path.exists(token_path)):
+        return (False, "no hay oauth-client.json / tokens.json en este equipo")
+    try:
+        with open(cliente_path, encoding="utf-8") as fh:
+            cliente = json.load(fh)["web"]
+        with open(token_path, encoding="utf-8") as fh:
+            token = json.load(fh)
+    except Exception as exc:  # noqa: BLE001
+        return (False, "no se pudo leer el token local: %s" % exc)
+    refresh = token.get("refresh_token")
+    if not refresh:
+        return (False, "el token local no tiene refresh_token")
+    datos = urllib.parse.urlencode({
+        "client_id": cliente.get("client_id", ""),
+        "client_secret": cliente.get("client_secret", ""),
+        "refresh_token": refresh,
+        "grant_type": "refresh_token",
+    }).encode()
+    peticion = urllib.request.Request(
+        "https://oauth2.googleapis.com/token",
+        data=datos,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    try:
+        with urllib.request.urlopen(peticion, timeout=30) as resp:
+            json.loads(resp.read().decode("utf-8"))
+        return (True, "el refresh token local renueva bien")
+    except urllib.error.HTTPError as exc:
+        cuerpo = exc.read().decode("utf-8", "replace")
+        return (False, "el refresh token local NO sirve (HTTP %s): %s"
+                % (exc.code, " ".join(cuerpo.split())[:160]))
+    except Exception as exc:  # noqa: BLE001
+        return (False, "no se pudo comprobar el token local: %s" % exc)
+
+
+def verificar_lectura_de_hoja(client, app_home):
+    """El server tiene que PODER LEER una hoja, no solo contestar /api/salud.
+
+    `/api/salud` no toca la hoja: con el token de Google muerto, la app
+    responde 200 y no muestra datos. Esta comprobacion lee de verdad, asi que
+    un token revocado hace FALLAR el deploy en vez de dejarse desplegar.
+    """
+    php = (
+        'require "{app}/vendor/autoload.php"; '
+        '$r = "{app}"; '
+        'Dotenv\\Dotenv::createImmutable($r)->safeLoad(); '
+        '$f = new App\\GoogleClientFactory($r . "/secrets"); '
+        '$svc = new Google\\Service\\Sheets($f->client()); '
+        '$id = $_ENV["GOOGLE_SHEET_MAESTRA_ID"] ?? ""; '
+        '$v = $svc->spreadsheets_values->get($id, "Empresas!A1:B2"); '
+        'echo "filas=" . count($v->getValues());'
+    ).format(app=app_home)
+    cmd = "cd %s && php -r %s" % (app_home, "'" + php.replace("'", "'\\''") + "'")
+    out, err, status = run(client, cmd, timeout=180)
+    salida = " ".join((out or "").split())
+    if status != 0 or "filas=" not in salida:
+        detalle = " ".join((err or out or "").split())[:300]
+        return (False, detalle or "la lectura de la hoja fallo")
+    return (True, salida)
+
+
+def copy_colombiano():
+    """Gate de copy: la app es para Colombia, sin voseo."""
+    gate = os.path.join(HERE, "tools", "check-copy-colombiano.php")
+    if not os.path.exists(gate):
+        return (True, "gate de copy no encontrado")
+    php = shutil.which("php") or r"D:\desarrollo\xampp\php\php.exe"
+    proc = subprocess.run([php, gate], capture_output=True, text=True)
+    detalle = (proc.stdout or proc.stderr or "").strip()
+    return (proc.returncode == 0, detalle)
+
 
 
 def set_env_value(client, path, key, value):
@@ -252,6 +345,14 @@ def main():
 
     # 4. permisos -----------------------------------------------------------
     if not args.dry_run:
+        # El token de Google de ESTE equipo se comprueba ANTES de subirlo: si
+        # Google lo revoco, subirlo pisa el token bueno del server y la app
+        # deja de leer la hoja (error en cada login). Con el token muerto no
+        # se sube: se avisa y sigue el deploy.
+        token_vivo, detalle_token = token_google_local()
+        if not token_vivo:
+            log("  [4/5] AVISO: no se sube el token de Google de este equipo: %s" % detalle_token)
+            log("        Autoriza de nuevo (http://localhost:8088/auth/login) y repite el deploy.")
         # Las credenciales de Google van al secrets/ del server (nunca al repo,
         # nunca al document root).
         secrets_dir = os.path.join(REPO, "backend", "secrets")
@@ -259,6 +360,8 @@ def main():
                                ("service-account.json.bak", "service-account.json"),
                                ("oauth-client.json", "oauth-client.json"),
                                ("tokens.json", "tokens.json")):
+            if remoto == "tokens.json" and not token_vivo:
+                continue
             local = os.path.join(secrets_dir, nombre)
             if not os.path.exists(local):
                 continue
@@ -289,6 +392,25 @@ def main():
         "pkill -f 'php -S 127.0.0.1:8099'" % app_home,
     )
     log("        " + (out.strip() or err.strip()[:300]))
+
+    # El gate de copy: la app es para Colombia y no habla voseo.
+    copy_ok, detalle_copy = copy_colombiano()
+    if copy_ok:
+        log("        copy: OK (sin voseo)")
+    else:
+        raise SystemExit("el copy tiene voseo:\n%s" % detalle_copy)
+
+    # Lo que NO servía: /api/salud responde 200 aunque la app no pueda leer la
+    # hoja. Se lee de verdad: si el token de Google esta revocado, el deploy
+    # falla acá en vez de dejar una app muerta en produccion.
+    hoja_ok, detalle_hoja = verificar_lectura_de_hoja(client, app_home)
+    if not hoja_ok:
+        raise SystemExit(
+            "la app desplegada NO puede leer la hoja: %s\n"
+            "Revisa el token de Google (authorize de nuevo: http://localhost:8088/auth/login)"
+            % detalle_hoja
+        )
+    log("        lectura de la hoja: OK (%s)" % detalle_hoja)
 
     out, _, _ = run(client, "ls -la %s | head -14" % app_home)
     log("\n  app home en el server:\n%s" % out.rstrip())
