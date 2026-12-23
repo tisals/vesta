@@ -107,7 +107,7 @@ class GoogleClientFactory
         $cfgPath = $this->oauthConfigPath();
         if (!file_exists($cfgPath)) {
             throw new \RuntimeException(
-                "Falta la credencial. Poné el JSON del cliente OAuth en {$this->oauthConfigPath()} " .
+                "Falta la credencial. Pon el JSON del cliente OAuth en {$this->oauthConfigPath()} " .
                 "o una service account en GOOGLE_APPLICATION_CREDENTIALS."
             );
         }
@@ -137,7 +137,7 @@ class GoogleClientFactory
             $token = json_decode((string)file_get_contents($tokenPath), true);
             if (!is_array($token) || empty($token['access_token'])) {
                 throw new \RuntimeException(
-                    'El token guardado está incompleto o corrupto. Volvé a autorizar: /auth/login'
+                    'El token guardado está incompleto o corrupto. Vuelve a autorizar: /auth/login'
                 );
             }
             $client->setAccessToken($token);
@@ -156,14 +156,14 @@ class GoogleClientFactory
             $refresh = $client->getRefreshToken();
             if ($refresh === null) {
                 throw new \RuntimeException(
-                    'El token venció y no hay refresh token. Volvé a autorizar: /auth/login'
+                    'El token venció y no hay refresh token. Vuelve a autorizar: /auth/login'
                 );
             }
 
             $nuevo = $client->fetchAccessTokenWithRefreshToken($refresh);
             if (!is_array($nuevo) || empty($nuevo['access_token']) || !empty($nuevo['error'])) {
                 throw new \RuntimeException(
-                    'El refresh token ya no sirve. Volvé a autorizar: /auth/login'
+                    'El refresh token ya no sirve. Vuelve a autorizar: /auth/login'
                 );
             }
 
