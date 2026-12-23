@@ -207,6 +207,41 @@ Prueba::igual(
     'y la entidad queda reportada como sin resolver'
 );
 
+Prueba::grupo('el nombre se compara sin el sufijo societario (el CRM no lo manda)');
+
+/*
+ * El CRM llama a la entidad "AVAL VALOR COMPARTIDO" y la hoja la tiene como
+ * "Aval Valor Compartido SAS": el sufijo societario no es parte del nombre.
+ */
+$conSufijo = Alcance::resolver(
+    conexionAlcance(),
+    [],
+    [['entidad_id' => '2197', 'entidad_nombre' => 'AVAL VALOR COMPARTIDO']]
+);
+Prueba::igual(
+    ['9019405708'],
+    $conSufijo['permitidos'],
+    'el nombre del CRM empareja con el cliente de la hoja aunque le falte el sufijo'
+);
+Prueba::igual(
+    ['AVAL VALOR COMPARTIDO'],
+    $conSufijo['por_nombre'],
+    'y el emparejamiento queda reportado'
+);
+
+$ambiguo = Alcance::resolver(
+    conexionAlcance(
+        [
+            ['9019405708', '14', 'Aval Valor Compartido SAS', '18', '', 'AVC', '11001', '', '1', ''],
+            ['830057687', '14', 'Aval Valor Compartido LTDA', '18', '', 'AVC', '11001', '', '1', ''],
+        ]
+    ),
+    [],
+    [['entidad_id' => '2197', 'entidad_nombre' => 'AVAL VALOR COMPARTIDO']]
+);
+Prueba::igual([], $ambiguo['permitidos'], 'si dos clientes comparten el nombre sin sufijo, NO hay acceso (fail closed)');
+Prueba::igual(['2197'], $ambiguo['sin_identificacion'], 'y la entidad queda reportada');
+
 Prueba::grupo('un NIT que no es numero se reporta, no se tira');
 
 $raro = Alcance::resolver(conexionAlcance(), ['sin-nit']);
