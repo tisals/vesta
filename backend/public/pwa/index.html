@@ -91,6 +91,14 @@
     <div class="nav-grupo" data-grupo="admin" data-admin="true" hidden>
       <span class="nav-grupo-titulo">Administración</span>
       <button class="tab" role="tab" id="tab-sincronizar" aria-controls="panel-sincronizar" aria-selected="false" data-tab="sincronizar">Sincronizar</button>
+      <!--
+        Solo para el super admin: renovar el acceso de Google a la hoja. El
+        link se abre en la maquina donde corre la app local (la autorizacion
+        de Google usa una redireccion localhost) y despues el deploy sube ese
+        token al server.
+      -->
+      <button class="tab" id="link-autorizar-google" type="button" data-superadmin="true" hidden
+              title="Abre la autorizacion de Google en la maquina donde corre la app local">Renovar acceso a la hoja</button>
     </div>
     <div class="nav-grupo" data-grupo="seguridad">
       <span class="nav-grupo-titulo">Seguridad</span>

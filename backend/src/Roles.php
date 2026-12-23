@@ -69,6 +69,19 @@ final class Roles
     ];
 
     /**
+     * Los que administran la app DE VERDAD (sin la líder).
+     *
+     * El grupo de Administración lo ve el admin y la líder del programa; lo
+     * que es solo del super admin (acciones que tocan la cuenta de Google
+     * del server) queda para estos.
+     */
+    private const SUPERADMIN_DE_LA_APP = [
+        'admin',
+        'superadmin',
+        'administrador de app',
+    ];
+
+    /**
      * @param array{usuario?:array<string,mixed>, tenants?:array<int,string>, permisos?:array<int,string>,
      *              rol?:array{id:int,nombre:string}, apps?:array<int,array<string,mixed>>}|null $identidad
      * @param bool|null $rolesConfiables  override de `ROLES_CRM_CONFIABLES` (pruebas)
@@ -94,6 +107,7 @@ final class Roles
                 'rol' => 'local',
                 'rolTexto' => 'Administrador',
                 'esAdmin' => true,
+                'esSuperAdmin' => true,
                 'esLider' => true,
                 'esPsicologo' => true,
                 'esCliente' => false,
@@ -161,6 +175,16 @@ final class Roles
             || str_starts_with($emailNorm, 'admin@')
             || in_array('*', array_map('strval', $permisos), true);
 
+        /*
+         * El SUPER ADMIN: administra la app de verdad (la líder del programa
+         * administra el programa, no la cuenta de Google del server). Es el
+         * unico que ve las acciones de infraestructura.
+         */
+        $esSuperAdmin = in_array($norm, self::SUPERADMIN_DE_LA_APP, true)
+            || in_array($normGlobal, self::SUPERADMIN_DE_LA_APP, true)
+            || str_starts_with($emailNorm, 'admin@')
+            || in_array('*', array_map('strval', $permisos), true);
+
         $esLider = $esAdmin
             || str_contains($norm, 'lider')
             || str_contains($normGlobal, 'lider');
@@ -203,6 +227,7 @@ final class Roles
             'rol' => $norm,
             'rolTexto' => $rolTexto,
             'esAdmin' => $esAdmin,
+            'esSuperAdmin' => $esSuperAdmin,
             'esLider' => $esLider,
             'esPsicologo' => $esPsicologo,
             'esCliente' => $esCliente,
