@@ -122,7 +122,7 @@ final class Alcance
         $porNombreUsados = [];
         foreach ($sinIdentificacion as $entidad) {
             $nombre = trim((string)($entidad['entidad_nombre'] ?? ''));
-            $candidatos = $porNombre[CoverageService::normalizarTexto($nombre)] ?? [];
+            $candidatos = $porNombre[self::normalizarNombre($nombre)] ?? [];
             if (count($candidatos) === 1) {
                 $permitido = $candidatos[0];
                 if (!in_array($permitido, $permitidos, true)) {
@@ -162,13 +162,38 @@ final class Alcance
     {
         $indice = [];
         foreach ($registro as $cliente) {
-            $nombre = CoverageService::normalizarTexto((string)$cliente['nombre']);
+            $nombre = self::normalizarNombre((string)$cliente['nombre']);
             if ($nombre === '') {
                 continue;
             }
             $indice[$nombre][] = $cliente['nit'];
         }
         return $indice;
+    }
+
+    /**
+     * Nombre comparable: sin tildes, sin mayúsculas, sin puntuación y SIN el
+     * sufijo societario.
+     *
+     * El sufijo no es parte del nombre: el CRM llama a la entidad "AVAL VALOR
+     * COMPARTIDO" y la hoja la tiene como "Aval Valor Compartido SAS". Sin
+     * sacarlo, el emparejamiento falla y el usuario no ve sus datos.
+     *
+     * @param string $nombre
+     */
+    private static function normalizarNombre(string $nombre): string
+    {
+        $normalizado = CoverageService::normalizarTexto($nombre);
+        // La puntuación se vuelve espacio: "S.A.S." -> "s a s".
+        $normalizado = (string)preg_replace('/[^a-z0-9]+/', ' ', $normalizado);
+        $normalizado = trim((string)preg_replace('/\s+/', ' ', $normalizado));
+        // Sufijos societarios (con o sin puntos): no identifican al cliente.
+        $sinSufijo = (string)preg_replace(
+            '/\s+(s a s|s a|sa|sas|s r l|srl|ltda|ltd|cia|compania anonima|sociedad anonima|eu|e u)$/',
+            '',
+            $normalizado
+        );
+        return trim($sinSufijo);
     }
 
     /** El NIT (`id_company`) de una evaluación, o null si no existe. */
