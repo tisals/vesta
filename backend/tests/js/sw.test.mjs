@@ -53,3 +53,12 @@ test('la estrategia es network-first con fallback a caché', () => {
   /* Se escribe con cache.put(): caches.put() no existe en CacheStorage. */
   assert.match(sw, /\.put\(/, 'guarda la respuesta fresca del shell');
 });
+
+test('el fetch del shell ignora la caché HTTP del navegador', () => {
+  /*
+   * Sin `cache: 'reload'`, el fetch del SW respeta la caché HTTP del
+   * navegador y puede devolver un app.mjs viejo: el shell se queda viejo sin
+   * que se note (y el menu de Administracion, por ejemplo, nunca aparece).
+   */
+  assert.match(sw, /cache:\s*'reload'/, 'el shell se pide a la red, sin caché HTTP');
+});

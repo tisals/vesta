@@ -10,7 +10,7 @@
    la versión fresca; si no, arranca igual desde la copia local.
    ============================================================================ */
 
-const CACHE_NAME = 'brp-lectura-v16';
+const CACHE_NAME = 'brp-lectura-v17';
 
 const SHELL = [
   './index.html',
@@ -48,7 +48,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('/api/')) return;
 
   event.respondWith(
-    fetch(event.request)
+    /*
+     * `cache: 'reload'` es lo que hace que el "network-first" sea de verdad:
+     * sin esto, el fetch del SW respeta la caché HTTP del navegador y puede
+     * devolver un app.mjs viejo (el shell se queda viejo sin que se note).
+     */
+    fetch(event.request, { cache: 'reload' })
       .then((respuesta) => {
         if (respuesta && respuesta.status === 200) {
           const copia = respuesta.clone();
