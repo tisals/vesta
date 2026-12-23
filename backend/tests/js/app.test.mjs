@@ -379,6 +379,22 @@ test('los roles resueltos por el servidor mandan sobre la identidad cruda', () =
   assert.equal(superAdmin.esSuperAdmin, true, 'el servidor lo dice y el front obedece');
 
   /*
+   * Si el servidor todavía no manda el campo (app nueva contra server viejo),
+   * el front usa el rol EN LA APP: el global viene vacío y no alcanza.
+   */
+  const porRolEnLaApp = visibilidadRoles({
+    ...base,
+    roles: { rolEnLaApp: 'Administrador de app' },
+  });
+  assert.equal(porRolEnLaApp.esSuperAdmin, true, 'sin el campo del servidor, manda el rol de la app');
+
+  const liderEnLaApp = visibilidadRoles({
+    ...base,
+    roles: { rolEnLaApp: 'Psicólogo líder' },
+  });
+  assert.equal(liderEnLaApp.esSuperAdmin, false, 'la líder del programa no es super admin');
+
+  /*
    * El "es psicólogo" lo dice el servidor: si el rol viene en el bundle del
    * CRM (y no en `usuario.rol_nombre`), el front no lo puede deducir.
    */

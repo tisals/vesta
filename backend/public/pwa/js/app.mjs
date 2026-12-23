@@ -396,14 +396,22 @@ export function visibilidadRoles(me) {
   /*
    * El SUPER ADMIN (el que administra la app de verdad, no la líder del
    * programa): es el unico que ve las acciones de infraestructura.
+   *
+   * Si el servidor no dice nada (front nuevo contra server viejo), se usa el
+   * rol EN LA APP (`rolEnLaApp`), que es el que manda: el global viene vacío.
    */
+  const rolEnLaApp = String((servidor && servidor.rolEnLaApp) || '').trim();
+  const rolApp = norm(rolEnLaApp);
   const esSuperAdmin = servidor && typeof servidor.esSuperAdmin === 'boolean'
     ? servidor.esSuperAdmin
     : (local
-      || rolId === 1
+      || rolApp === 'admin'
+      || rolApp === 'superadmin'
+      || rolApp === 'administrador de app'
       || rol === 'admin'
       || rol === 'superadmin'
       || rol === 'administrador de app'
+      || rolId === 1
       || correo.startsWith('admin@')
       || permisos.includes('*'));
   const esLider = servidor && typeof servidor.esLider === 'boolean'
