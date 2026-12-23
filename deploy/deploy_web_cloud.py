@@ -134,7 +134,14 @@ def local_secret():
 
 
 def token_google_local():
-    """¿El refresh token de ESTE equipo sigue vivo?
+    """¿Hay algún refresh token de Google vivo en ESTE equipo?
+
+    Hay dos TOKENS posibles y no son el mismo:
+      - el del repo (`backend/secrets/`), que es el canonico;
+      - el del BUNDLE (`deploy/dist/vesta/secrets/`), que es el que se
+        autoriza cuando la app se corre desde el bundle (que es como corre
+        en dev, en el 8088). Si el owner autorizo ahi, el token bueno esta
+        en el bundle y el del repo quedo viejo.
 
     Google revoca el refresh token si el usuario quita el acceso, si se rota
     el secreto del cliente o por la politica de la app. Si esta muerto y se
@@ -142,44 +149,53 @@ def token_google_local():
     (error en cada login, sin explicacion). Por eso se comprueba ANTES de
     subirlo, y si no sirve no se sube.
 
-    Devuelve (vivo, detalle). Nunca imprime el token.
+    Devuelve (vivo, detalle, ruta_del_token_vivo). Nunca imprime el token.
     """
-    secrets_dir = os.path.join(REPO, "backend", "secrets")
-    cliente_path = os.path.join(secrets_dir, "oauth-client.json")
-    token_path = os.path.join(secrets_dir, "tokens.json")
-    if not (os.path.exists(cliente_path) and os.path.exists(token_path)):
-        return (False, "no hay oauth-client.json / tokens.json en este equipo")
-    try:
-        with open(cliente_path, encoding="utf-8") as fh:
-            cliente = json.load(fh)["web"]
-        with open(token_path, encoding="utf-8") as fh:
-            token = json.load(fh)
-    except Exception as exc:  # noqa: BLE001
-        return (False, "no se pudo leer el token local: %s" % exc)
-    refresh = token.get("refresh_token")
-    if not refresh:
-        return (False, "el token local no tiene refresh_token")
-    datos = urllib.parse.urlencode({
-        "client_id": cliente.get("client_id", ""),
-        "client_secret": cliente.get("client_secret", ""),
-        "refresh_token": refresh,
-        "grant_type": "refresh_token",
-    }).encode()
-    peticion = urllib.request.Request(
-        "https://oauth2.googleapis.com/token",
-        data=datos,
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-    )
-    try:
-        with urllib.request.urlopen(peticion, timeout=30) as resp:
-            json.loads(resp.read().decode("utf-8"))
-        return (True, "el refresh token local renueva bien")
-    except urllib.error.HTTPError as exc:
-        cuerpo = exc.read().decode("utf-8", "replace")
-        return (False, "el refresh token local NO sirve (HTTP %s): %s"
-                % (exc.code, " ".join(cuerpo.split())[:160]))
-    except Exception as exc:  # noqa: BLE001
-        return (False, "no se pudo comprobar el token local: %s" % exc)
+    candidatos = [
+        ("del repo", os.path.join(REPO, "backend", "secrets")),
+        ("del bundle", os.path.join(HERE, "dist", "vesta", "secrets")),
+    ]
+    problemas = []
+    for origen, secrets_dir in candidatos:
+        cliente_path = os.path.join(secrets_dir, "oauth-client.json")
+        token_path = os.path.join(secrets_dir, "tokens.json")
+        if not (os.path.exists(cliente_path) and os.path.exists(token_path)):
+            problemas.append("%s: no hay oauth-client.json / tokens.json" % origen)
+            continue
+        try:
+            with open(cliente_path, encoding="utf-8") as fh:
+                cliente = json.load(fh)["web"]
+            with open(token_path, encoding="utf-8") as fh:
+                token = json.load(fh)
+        except Exception as exc:  # noqa: BLE001
+            problemas.append("%s: no se pudo leer el token (%s)" % (origen, exc))
+            continue
+        refresh = token.get("refresh_token")
+        if not refresh:
+            problemas.append("%s: el token no tiene refresh_token" % origen)
+            continue
+        datos = urllib.parse.urlencode({
+            "client_id": cliente.get("client_id", ""),
+            "client_secret": cliente.get("client_secret", ""),
+            "refresh_token": refresh,
+            "grant_type": "refresh_token",
+        }).encode()
+        peticion = urllib.request.Request(
+            "https://oauth2.googleapis.com/token",
+            data=datos,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        try:
+            with urllib.request.urlopen(peticion, timeout=30) as resp:
+                json.loads(resp.read().decode("utf-8"))
+            return (True, "el refresh token %s renueva bien" % origen, token_path)
+        except urllib.error.HTTPError as exc:
+            cuerpo = exc.read().decode("utf-8", "replace")
+            problemas.append("%s: el refresh token NO sirve (HTTP %s): %s"
+                             % (origen, exc.code, " ".join(cuerpo.split())[:120]))
+        except Exception as exc:  # noqa: BLE001
+            problemas.append("%s: no se pudo comprobar (%s)" % (origen, exc))
+    return (False, "; ".join(problemas), None)
 
 
 def verificar_lectura_de_hoja(client, app_home):
@@ -348,11 +364,14 @@ def main():
         # El token de Google de ESTE equipo se comprueba ANTES de subirlo: si
         # Google lo revoco, subirlo pisa el token bueno del server y la app
         # deja de leer la hoja (error en cada login). Con el token muerto no
-        # se sube: se avisa y sigue el deploy.
-        token_vivo, detalle_token = token_google_local()
+        # se sube: se avisa y sigue el deploy. Se buscan el del repo y el del
+        # bundle (el que se autorizo corriendo la app desde el bundle).
+        token_vivo, detalle_token, token_path = token_google_local()
         if not token_vivo:
             log("  [4/5] AVISO: no se sube el token de Google de este equipo: %s" % detalle_token)
             log("        Autoriza de nuevo (http://localhost:8088/auth/login) y repite el deploy.")
+        else:
+            log("  [4/5] token de Google: %s" % detalle_token)
         # Las credenciales de Google van al secrets/ del server (nunca al repo,
         # nunca al document root).
         secrets_dir = os.path.join(REPO, "backend", "secrets")
@@ -362,9 +381,15 @@ def main():
                                ("tokens.json", "tokens.json")):
             if remoto == "tokens.json" and not token_vivo:
                 continue
-            local = os.path.join(secrets_dir, nombre)
-            if not os.path.exists(local):
-                continue
+            if remoto == "tokens.json":
+                # Se sube EL token vivo (puede venir del bundle).
+                local = token_path
+                if not os.path.exists(local):
+                    continue
+            else:
+                local = os.path.join(secrets_dir, nombre)
+                if not os.path.exists(local):
+                    continue
             if remoto == "service-account.json" and os.path.exists(
                     os.path.join(secrets_dir, "service-account.json")):
                 pass  # ya existe el bueno: no lo pises con el .bak
