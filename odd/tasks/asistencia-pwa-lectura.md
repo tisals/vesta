@@ -1216,3 +1216,12 @@ Y tres cosas que se leen mal si no se saben:
 3. **`apps[]` puede traer la app sin que su entidad tenga `app_entidad`** (el rol se asigna por persona) ✓: ver la app en el menú no garantiza que el usuario vea datos ✓.
 
 - Verificación: deploy en producción **1.7.10** con `lectura de la hoja: OK` ✓; issue #24 y PR #25 del repo de la app (mergeados).
+
+### L60 — 2026-12-22 — el super admin renueva el acceso de Google desde el menú
+
+**Pedido del owner (verbatim)**: «dejame ese link el menu de admin para no olvidarlo y este solo visible para el rol super admin».
+
+- El link de autorización de Google (`http://localhost:8088/auth/login`) queda en el **grupo de Administración**, visible **solo para el super admin**.
+- Para eso hizo falta un rol nuevo, `esSuperAdmin`, distinto de `esAdmin`: el grupo de Administración también lo ve la **líder del programa** (administra el programa), pero la cuenta de Google del server es del super admin ✓. Se resuelve por **nombre** como el resto (`admin`, `superadmin`, `administrador de app`) y lo dice el **servidor**: el front obedece y no lo adivina ✓.
+- El link vive en `config.js` (`googleAuthUrl`) porque es lo único que cambia por entorno: el flujo OAuth usa una redirección `localhost`, así que la autorización se hace en la **máquina donde corre la app local** (el bundle en el 8088) y después el deploy sube ese token al server ✓.
+- Verificación: `tests/php/asistencia.test.php` 64 asserts (el admin de la app es super admin; la líder es admin pero NO super admin), `tests/js/app.test.mjs` 89 (el servidor lo dice y el front obedece); suite del monorepo PHP **669 asserts / 13 archivos** y JS **89/89**; producción en **1.7.11** (SW `brp-lectura-v15`, el front cambió). Issue #27 y PR #28 del repo de la app (mergeados).
