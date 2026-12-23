@@ -184,8 +184,16 @@ const shell = [
   'find /work/vesta -type d -exec chmod 755 {} +',
   'find /work/vesta -type f -exec chmod 644 {} +',
   'find /work/vesta/vendor/bin -type f -exec chmod 755 {} + 2>/dev/null || true',
-  'rm -rf /out/vesta',
-  'cp -a /work/vesta /out/vesta',
+  // El bundle se arma aparte y se cambia al final. Si la app local esta
+  // corriendo, tiene el directorio tomado: el cambio falla y el bundle que
+  // estaba bien sigue en su sitio (antes, el rm lo borraba todo y dejaba la
+  // app sin vendor ni secrets).
+  'rm -rf /out/vesta.new',
+  'cp -a /work/vesta /out/vesta.new',
+  'rm -rf /out/vesta.old',
+  'mv /out/vesta /out/vesta.old 2>/dev/null || { echo "ERROR: el bundle esta en uso (la app local lo tiene tomado: para el servidor php -S). Parala y repeti el build." >&2; exit 1; }',
+  'mv /out/vesta.new /out/vesta',
+  'rm -rf /out/vesta.old',
 ].join(' && ');
 
 run('docker', [
