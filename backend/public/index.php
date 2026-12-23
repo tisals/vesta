@@ -582,6 +582,7 @@ $router->get('/api/me', function () use ($json): void {
         'alcance' => App\SsoAuth::alcance(),
         'roles' => [
             'esAdmin' => $roles['esAdmin'],
+            'esSuperAdmin' => $roles['esSuperAdmin'],
             'esLider' => $roles['esLider'],
             'esPsicologo' => $roles['esPsicologo'],
             'esCliente' => $roles['esCliente'],

@@ -393,6 +393,19 @@ export function visibilidadRoles(me) {
   const esCliente = servidor && typeof servidor.esCliente === 'boolean'
     ? servidor.esCliente
     : (!esAdmin && (rolId === 5 || rol.includes('cliente')));
+  /*
+   * El SUPER ADMIN (el que administra la app de verdad, no la líder del
+   * programa): es el unico que ve las acciones de infraestructura.
+   */
+  const esSuperAdmin = servidor && typeof servidor.esSuperAdmin === 'boolean'
+    ? servidor.esSuperAdmin
+    : (local
+      || rolId === 1
+      || rol === 'admin'
+      || rol === 'superadmin'
+      || rol === 'administrador de app'
+      || correo.startsWith('admin@')
+      || permisos.includes('*'));
   const esLider = servidor && typeof servidor.esLider === 'boolean'
     ? servidor.esLider
     : (esAdmin || rolId === 6 || rol.includes('lider'));
@@ -425,6 +438,7 @@ export function visibilidadRoles(me) {
     rolNombre,
     rol,
     esAdmin,
+    esSuperAdmin,
     esLider,
     esPsicologo,
     esCliente,
@@ -2576,6 +2590,18 @@ function iniciar() {
     for (const el of document.querySelectorAll('[data-grupo="admin"], .nav-raiz-btn[data-modulo="admin"]')) {
       el.hidden = !esAdmin;
     }
+    /*
+     * El link de renovar el acceso de Google es del SUPER ADMIN: el grupo de
+     * Administración también lo ve la líder del programa, pero la cuenta de
+     * Google del server la administra el super admin.
+     */
+    for (const el of document.querySelectorAll('[data-superadmin="true"]')) {
+      el.hidden = !vis.esSuperAdmin;
+    }
+    $('#link-autorizar-google')?.addEventListener('click', () => {
+      const url = (window.APP_CONFIG && window.APP_CONFIG.googleAuthUrl) || 'http://localhost:8088/auth/login';
+      window.open(url, '_blank', 'noopener');
+    });
     // Las pestañas de admin (p.ej. Sincronizar) se ocultan para todos los
     // demás: son de a uno, pero la lista es la que manda.
     for (const tab of document.querySelectorAll('.tab[data-admin="true"]')) {

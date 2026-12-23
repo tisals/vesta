@@ -351,6 +351,7 @@ test('los roles resueltos por el servidor mandan sobre la identidad cruda', () =
     alcance: { nits: ['900'], sin_cliente: [], sin_crm: [], error: null },
     roles: {
       esAdmin: false,
+      esSuperAdmin: false,
       esLider: false,
       esPsicologo: true,
       esCliente: false,
@@ -365,9 +366,17 @@ test('los roles resueltos por el servidor mandan sobre la identidad cruda', () =
   assert.equal(psicologa.esPsicologo, true);
   assert.equal(psicologa.esAdmin, false);
   assert.equal(psicologa.esLider, false);
+  assert.equal(psicologa.esSuperAdmin, false, 'la psicóloga no es super admin: lo de Google no le toca');
   assert.equal(psicologa.rolTexto, 'Psicólogo', 'el rol se muestra en el header');
   assert.equal(psicologa.mostrarAsistencia, true, 'el servidor habilitó el menú: el front obedece');
   assert.equal(psicologa.sesion, true);
+
+  /* El super admin (el del server) es el único que ve renovar el acceso. */
+  const superAdmin = visibilidadRoles({
+    ...base,
+    roles: { ...base.roles, esAdmin: true, esSuperAdmin: true },
+  });
+  assert.equal(superAdmin.esSuperAdmin, true, 'el servidor lo dice y el front obedece');
 
   /*
    * El "es psicólogo" lo dice el servidor: si el rol viene en el bundle del

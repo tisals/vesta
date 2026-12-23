@@ -113,11 +113,23 @@ $director = Roles::desdeIdentidad([
     'permisos' => [],
 ], true);
 Prueba::afirmar($director['esAdmin'], 'el rol EN LA app manda: es admin de Vesta');
+Prueba::afirmar($director['esSuperAdmin'], 'y el admin de la app es super admin (ve las acciones de infraestructura)');
 Prueba::afirmar(
     $director['puedeVerAplicacion'],
     'el admin de Vesta ve Aplicación aunque su rol global sea Comercial'
 );
 Prueba::igual('Administrador de app', $director['rolNombre'], 'se muestra el rol de la app');
+
+/* La líder del programa administra el programa, no la cuenta de Google. */
+$lider = Roles::desdeIdentidad([
+    'usuario' => ['id' => 5, 'email' => 'lider@ejemplo.com'],
+    'rol' => ['id' => 2, 'nombre' => 'Comercial'],
+    'apps' => [['slug' => 'vesta', 'nombre' => 'Vesta', 'rol' => 'Psicólogo líder', 'rol_id' => 6]],
+    'tenants' => [],
+    'permisos' => [],
+], true);
+Prueba::afirmar($lider['esAdmin'], 'la líder del programa ve el grupo de Administración');
+Prueba::afirmar(!$lider['esSuperAdmin'], 'pero NO es super admin: lo de Google no le toca');
 
 /* Sin rol en la app: se usa el global. */
 $comercial = Roles::desdeIdentidad([

@@ -20,4 +20,13 @@
 
 window.APP_CONFIG = {
   apiBase: '/api',
+  /*
+   * Link de autorizacion de Google (para renovar el acceso a la hoja).
+   *
+   * El flujo OAuth de la app usa una redireccion `localhost`, asi que la
+   * autorizacion se hace en la MAQUINA donde corre la app local (el bundle en
+   * el 8088) y despues el deploy sube ese token al server. Por eso el link
+   * apunta al equipo del administrador y no al server.
+   */
+  googleAuthUrl: 'http://localhost:8088/auth/login',
 };
