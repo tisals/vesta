@@ -1195,3 +1195,24 @@ Medición del owner tras L44: `asignar` 1,00–1,29 s; `buscar` 152–174 ms. La
 - **Arreglos**: (1) el copy sin voseo; (2) gate nuevo `deploy/tools/check-copy-colombiano.php` que falla si aparece una forma de voseo en el código de la app, y el deploy lo corre; (3) el deploy **comprueba el refresh token local contra Google antes de subirlo** (si Google lo revocó, no lo sube y avisa) y **al terminar lee una hoja de verdad**: `/api/salud` responde 200 aunque la app no pueda leer los datos, así que un token revocado pasaba el deploy en verde; ahora el deploy **falla**.
 - **Para dejar la app viva** (acción del owner): abrir `http://localhost:8088/auth/login` en el equipo local y autorizar (la redirección `http://localhost:8088/callback` ya está autorizada en el cliente), y repetir el deploy: el token nuevo sube al server y la verificación de lectura pasa.
 - Verificación: gate de copy en verde; suite del monorepo PHP **666 asserts / 13 archivos** y JS **89/89**; producción en **1.7.10** (el código subió; el deploy falló en la verificación de lectura, que es lo correcto mientras el token esté revocado). Issue #21 y PR #22 del repo de la app (mergeados).
+
+### L59 — 2026-12-22 — el token vivía en el bundle, no en el repo; y el contrato real de `/api/me`
+
+**Lo que faltaba del L58**: el deploy seguía subiendo el token **del repo** (`backend/secrets/tokens.json`), que era el viejo. La app en dev corre **desde el bundle** (`deploy/dist/vesta`, el 8088) y ahí queda el token que el owner autoriza ✓ (el del repo se agingua y el del bundle no). El deploy ahora **busca en los dos**, comprueba contra Google cuál renueva y sube ese ✓ (el del bundle ✓). Con eso **producción volvió a leer la hoja**: la verificación del deploy dio `lectura de la hoja: OK (filas=2)` ✓.
+
+- El otro aprendizaje: **el token de Google se autoriza donde corre la app**. Si la app de dev corre desde el bundle, la autorización escribe en el bundle, no en el repo: hay que mirar los dos.
+
+**El contrato de `/api/me`, con respuestas reales** (las aporta el owner; quedan como referencia del skill en `references/contrato-me.md`):
+
+| Rol | `alcance.nits` | `alcance.sin_crm` | Lo que enseña |
+|---|---|---|---|
+| Administrador de la app (staff, `rolEnLaApp: "Administrador de app"`, id 8) | los **9** clientes del programa | vacío | el admin ve el programa entero |
+| Cliente (id 8, AvVillas) | **1** NIT (`860035827`) | los otros 8 | el cliente ve solo su empresa |
+
+Y tres cosas que se leen mal si no se saben:
+
+1. **`rol.nombre` y `rolGlobal` vienen vacíos** (`""`): el rol que manda es **`rolEnLaApp`** (el que el usuario tiene *en esa app*), no el global. Por eso el staff (global "Comercial") ve la app como "Administrador de app" ✓.
+2. **`permisos` NO es el alcance de datos**: es el catálogo del CRM (150 permisos para el staff, 29 de lectura para la clienta) ✓. El alcance de datos son los NITs ✓.
+3. **`apps[]` puede traer la app sin que su entidad tenga `app_entidad`** (el rol se asigna por persona) ✓: ver la app en el menú no garantiza que el usuario vea datos ✓.
+
+- Verificación: deploy en producción **1.7.10** con `lectura de la hoja: OK` ✓; issue #24 y PR #25 del repo de la app (mergeados).
