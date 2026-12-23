@@ -281,16 +281,34 @@ def main():
     app_home = "%s/%s" % (home, APP_HOME)
 
     # 1. vendor -------------------------------------------------------------
-    if not os.path.exists(VENDOR_TARBALL):
-        raise SystemExit("falta el tarball del vendor: %s" % VENDOR_TARBALL)
-    remote_tar = "%s/vesta-vendor.tar.gz" % home
-    log("  [1/5] subiendo vendor (%.1f MB)..." % (os.path.getsize(VENDOR_TARBALL) / 1024 / 1024))
-    if not args.dry_run:
-        sftp_put(client, VENDOR_TARBALL, remote_tar)
-        out, err, status = run(client, "cd %s && tar -xzf %s && rm -f %s" % (app_home, remote_tar, remote_tar))
-        if status != 0:
-            raise SystemExit("fallo la extraccion del vendor: %s" % err.strip()[:400])
-        log("        vendor extraido")
+    # El vendor SOLO cambia cuando cambia el composer.lock. Re-extraerlo en
+    # cada deploy mete 16 MB de tar en el hosting compartido y, durante esa
+    # ventana, el server puede responder 502 (el worker no alcanza a levantar).
+    # Con el hash del lock se sabe si hay que tocarlo.
+    lock_local = os.path.join(REPO, "backend", "composer.lock")
+    vendor_hash = ""
+    if os.path.exists(lock_local):
+        with open(lock_local, "rb") as fh:
+            vendor_hash = hashlib.sha256(fh.read()).hexdigest()
+    remote_hash = "%s/vendor/.composer-lock.sha256" % app_home
+    out, _, _ = run(client, "cat %s 2>/dev/null" % remote_hash)
+    ya_tenia = bool(vendor_hash) and out.strip() == vendor_hash
+
+    if ya_tenia:
+        log("  [1/5] vendor: sin cambios (el composer.lock es el mismo) -> no se re-extrae")
+    else:
+        if not os.path.exists(VENDOR_TARBALL):
+            raise SystemExit("falta el tarball del vendor: %s" % VENDOR_TARBALL)
+        remote_tar = "%s/vesta-vendor.tar.gz" % home
+        log("  [1/5] subiendo vendor (%.1f MB)..." % (os.path.getsize(VENDOR_TARBALL) / 1024 / 1024))
+        if not args.dry_run:
+            sftp_put(client, VENDOR_TARBALL, remote_tar)
+            out, err, status = run(client, "cd %s && tar -xzf %s && rm -f %s" % (app_home, remote_tar, remote_tar))
+            if status != 0:
+                raise SystemExit("fallo la extraccion del vendor: %s" % err.strip()[:400])
+            if vendor_hash:
+                run(client, "echo %s > %s" % (vendor_hash, remote_hash))
+            log("        vendor extraido")
 
     # 2. codigo de la app (.htaccess + public/ + src/) ----------------------
     if not args.dry_run:
