@@ -1240,3 +1240,12 @@ Y tres cosas que se leen mal si no se saben:
 - Al reconstruirlo, el build hacía **`rm -rf` del bundle en el sitio**: con la app local corriendo, Windows tiene el directorio tomado ⇒ el `rm` falló **a medias** y dejó el árbol sin `vendor/`, sin `secrets/` y sin `.env` ⇒ la app local con **500** y **el token de Google recién autorizado, perdido** (vivía en `dist/vesta/secrets/tokens.json`). Se restauró el bundle (vendor del tarball, `.env` del repo, `storage/` y **el token descargado del server**, que sí lo tenía vivo).
 - **Arreglo**: el bundle se **arma aparte** (`/out/vesta.new`) y **se cambia al final** (`mv`); si está en uso, el build falla con un mensaje claro (`el bundle esta en uso... parala y repeti el build`) y **el bundle que estaba bien no se toca**. **Regla**: para reconstruir el bundle, primero se para el servidor local.
 - Verificación: dev local y producción en **1.7.13**; suite JS **90/90** y PHP **669 asserts / 13 archivos**. PR #33 (SW) y PR #34 (build) del repo de la app (mergeados).
+
+### L63 — 2026-12-24 — el grupo de Administración es solo del super admin
+
+**Pedido del owner (verbatim)**: «al Psicologo lider quitale todo el menu admin eso de sincronizar solo para admn de plataforma y super admin».
+
+- Antes el grupo de Administración (Sincronizar) lo veían `admin`, `superadmin`, `administrador de app` **y la líder del programa** (la lista de admins de la app sale de `config/alcance.php` del CRM, `rol_por_app.vesta.admin`, que incluye a la líder).
+- Ahora el grupo y sus pestañas usan **`esSuperAdmin`** (`admin`, `superadmin`, `administrador de app`; la líder **no**). La líder sigue viendo el dashboard, los resultados, la fase de campo y los enlaces de AppSheet ✓.
+- **Y no es solo el menú**: `POST /api/sincronizar-tabular` ahora exige `esSuperAdmin` también (antes aceptaba a la líder). Ocultar el botón y dejar la ruta abierta era un agujero.
+- Verificación: `tests/php/index-routes.test.php` ahora fija que la ruta exige `esSuperAdmin`; suite PHP **669 asserts / 13 archivos** y JS **90/90**; producción en **1.7.14** (SW `brp-lectura-v18`). Issue #38 y PR #36 del repo de la app (mergeados).
