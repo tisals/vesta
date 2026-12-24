@@ -137,6 +137,34 @@ Prueba::afirmar(
 );
 
 /*
+ * La maestra de empleados: la ve el equipo (admin, super admin o líder) y
+ * sale SOLO de la evaluación elegida.
+ */
+Prueba::grupo('la maestra es del equipo y sale de la evaluación elegida');
+
+Prueba::afirmar(str_contains($codigo, "'/api/maestra'"), 'la ruta /api/maestra existe');
+Prueba::afirmar(str_contains($codigo, "'/api/maestra.csv'"), 'y el CSV de la maestra');
+
+$posMaestra = strpos($codigo, "'/api/maestra'");
+$bloqueMaestra = $posMaestra === false ? '' : substr($codigo, $posMaestra, 2200);
+Prueba::afirmar(
+    str_contains($bloqueMaestra, '$protegido('),
+    'la maestra pasa por $protegido(...)'
+);
+Prueba::afirmar(
+    str_contains($bloqueMaestra, 'esAdmin'),
+    'y exige rol de administrador (admin, super admin o líder)'
+);
+Prueba::afirmar(
+    str_contains($bloqueMaestra, 'maestraDe('),
+    'la lista sale de la maestra del servicio'
+);
+Prueba::afirmar(
+    str_contains($bloqueMaestra, '$enAlcance('),
+    'la maestra respeta el alcance de cliente de la evaluación'
+);
+
+/*
  * El catálogo de evaluaciones se restringe para el psicólogo de campo: solo
  * las evaluaciones donde tiene programaciones (L39).
  */

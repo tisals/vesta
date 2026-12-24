@@ -368,6 +368,27 @@
       <div id="lista-programaciones-cards" class="cards-lista"></div>
     </div>
 
+    <!--
+      La MAESTRA completa de la evaluación: todos sus empleados, con si
+      aplicaron y cuándo. La abre el equipo (admin, super admin o líder) desde
+      la tarjeta de la evaluación; solo muestra lo de la evaluación elegida.
+    -->
+    <div class="bloque" id="bloque-maestra" hidden>
+      <div class="mapa-cabecera">
+        <h2>Maestra Empleados</h2>
+        <div class="cabecera-iconos">
+          <button class="boton icono" id="btn-maestra-volver" type="button" title="Volver" aria-label="Volver">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z"/></svg>
+          </button>
+          <button class="boton icono" id="btn-maestra-csv" type="button" title="Exportar la maestra a CSV" aria-label="Exportar la maestra a CSV">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2ZM19 9h-4V3H9v6H5l7 7 7-7Z"/></svg>
+          </button>
+        </div>
+      </div>
+      <p class="ayuda" id="maestra-evaluacion"></p>
+      <div id="lista-maestra" class="cards-lista"></div>
+    </div>
+
     <div class="bloque" id="bloque-sesion" hidden>
       <div class="sesion-hero">
         <p class="sesion-fecha" id="sesion-fecha"></p>
