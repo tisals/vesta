@@ -1385,6 +1385,22 @@ html[data-tema="oscuro"] .menu-usuario-cab {
   gap: 0.5rem;
 }
 
+/* Las acciones con icono del header de un bloque (volver, exportar). */
+.cabecera-iconos {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.cabecera-iconos .boton.icono {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+}
+
 .item-card {
   display: flex;
   align-items: center;

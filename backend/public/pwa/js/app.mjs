@@ -601,6 +601,10 @@ function iniciar() {
     roles: null,
     progVista: 'activas',
     progFiltros: { evaluacion: '', desde: '', hasta: '' },
+    /** La maestra de empleados: la puede abrir el equipo (admin, super admin o lider). */
+    puedeVerMaestra: false,
+    maestraEvaluacion: '',
+    maestraFilas: [],
     busquedaEmpleados: '',
     busquedaCerrada: false,
     campoPsicologo: false,
@@ -1821,23 +1825,137 @@ function iniciar() {
       sub.textContent = `${ev.entidad ? ev.entidad + ' · ' : ''}Activos: ${formatearEntero(ev.activos)} · Asistentes: ${formatearEntero(ev.asistentes)}`;
       info.append(tit, sub);
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'boton secundario';
-      btn.textContent = 'Ver programaciones';
-      btn.addEventListener('click', () => {
+      /*
+       * Las acciones van con iconos: calendario para las programaciones y
+       * personas para la maestra. La maestra es solo del equipo (admin, super
+       * admin o lider), asi que ese boton no se le muestra a los demas.
+       */
+      const acciones = document.createElement('div');
+      acciones.className = 'item-card-der';
+
+      const btnProgramaciones = document.createElement('button');
+      btnProgramaciones.type = 'button';
+      btnProgramaciones.className = 'boton icono';
+      btnProgramaciones.title = 'Ver programaciones';
+      btnProgramaciones.setAttribute('aria-label', 'Ver programaciones');
+      btnProgramaciones.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">'
+        + '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm13 8H4V8h16v2Z"/></svg>';
+      btnProgramaciones.addEventListener('click', () => {
         estado.progEvaluacionId = ev.id;
         estado.progFiltros.evaluacion = ev.id;
         estado.programaciones = null;
         activar('asistencia');
       });
-      card.append(info, btn);
+      acciones.append(btnProgramaciones);
+
+      if (estado.puedeVerMaestra) {
+        const btnMaestra = document.createElement('button');
+        btnMaestra.type = 'button';
+        btnMaestra.className = 'boton icono';
+        btnMaestra.title = 'Ver la maestra de empleados';
+        btnMaestra.setAttribute('aria-label', 'Ver la maestra de empleados');
+        btnMaestra.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">'
+          + '<path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 1.34 5 3 1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 1.97V19h6v-2.5c0-2.33-4.67-3.5-8-3.5Z"/></svg>';
+        btnMaestra.addEventListener('click', () => abrirMaestra(ev.id, ev));
+        acciones.append(btnMaestra);
+      }
+
+      card.append(info, acciones);
       cont.append(card);
     }
   }
 
-  async function cargarProgramaciones() {
+  /**
+   * La MAESTRA de la evaluación: TODOS sus empleados, con si aplicaron y
+   * cuándo. La abre el equipo (admin, super admin o líder) desde la tarjeta
+   * de la evaluación, y muestra SOLO lo de esa evaluación.
+   */
+  async function abrirMaestra(evaluacion, ev) {
+    if (!evaluacion) return;
+    estado.maestraEvaluacion = evaluacion;
+    estado.progEvaluacionId = evaluacion;
+    estado.progFiltros.evaluacion = evaluacion;
+    // La maestra vive en la pantalla de "Mis programaciones", que es donde
+    // está el listado de programaciones de la evaluación.
+    activar('asistencia');
+    const bloqueProg = $('#bloque-programaciones');
+    const bloqueMaestra = $('#bloque-maestra');
+    if (bloqueProg) bloqueProg.hidden = true;
+    if (bloqueMaestra) bloqueMaestra.hidden = false;
+
+    const titulo = $('#maestra-evaluacion');
+    if (titulo) {
+      const nombre = ev
+        ? (ev.descripcion || [ev.entidad, ev.anno].filter(Boolean).join(' · ') || ev.id)
+        : evaluacion;
+      titulo.textContent = `${nombre} · ${evaluacion}`;
+    }
+
+    const lista = $('#lista-maestra');
+    if (lista) lista.textContent = 'Cargando la maestra…';
+
     try {
+      const datos = await pedir('maestra', { evaluacion });
+      estado.maestraFilas = datos.filas || [];
+      pintarMaestra();
+    } catch (error) {
+      if (lista) {
+        lista.textContent = '';
+        const aviso = document.createElement('p');
+        aviso.className = 'ayuda';
+        aviso.textContent = error.message;
+        lista.append(aviso);
+      }
+    }
+  }
+
+  /** Las filas de la maestra: entidad, persona y el estado de la asistencia. */
+  function pintarMaestra() {
+    const lista = $('#lista-maestra');
+    if (!lista) return;
+    lista.textContent = '';
+    const filas = estado.maestraFilas || [];
+    if (filas.length === 0) {
+      lista.textContent = 'Esta evaluación no tiene empleados en su maestra.';
+      return;
+    }
+    for (const fila of filas) {
+      const card = document.createElement('div');
+      card.className = 'item-card';
+
+      const info = document.createElement('div');
+      info.className = 'item-card-info';
+      const entidad = document.createElement('strong');
+      entidad.textContent = fila.entidad || 'Sin entidad';
+      const persona = document.createElement('span');
+      persona.className = 'ayuda';
+      persona.textContent = [
+        fila.cedula ? `CC: ${fila.cedula}` : '',
+        fila.nombre_completo || '',
+        fila.cargo ? `- ${fila.cargo}` : '',
+      ].filter(Boolean).join(', ');
+      info.append(entidad, persona);
+
+      const der = document.createElement('div');
+      der.className = 'item-card-der';
+      const estadoTexto = document.createElement('span');
+      estadoTexto.className = 'ayuda';
+      const partes = [fila.estado_asistencia || 'Pendiente'];
+      if (fila.fecha_asistencia) partes.push(fila.fecha_asistencia);
+      estadoTexto.textContent = partes.join(' · ');
+      der.append(estadoTexto);
+
+      card.append(info, der);
+      lista.append(card);
+    }
+  }
+
+  /** El CSV de la maestra de la evaluación abierta. */
+  function urlMaestraCsv() {
+    return construirUrl(apiBase(), 'maestra.csv', { evaluacion: estado.maestraEvaluacion || '' });
+  }
+
+  async function cargarProgramaciones() {    try {
       const ev = estado.progFiltros.evaluacion || '';
       const datos = await pedir('programaciones', ev ? { evaluacion: ev } : {});
       estado.programaciones = datos.programaciones || [];
@@ -2603,12 +2721,25 @@ function iniciar() {
      * Administración también lo ve la líder del programa, pero la cuenta de
      * Google del server la administra el super admin.
      */
+    // La maestra de empleados es del equipo (admin, super admin o lider).
+    estado.puedeVerMaestra = vis.esAdmin;
+
     for (const el of document.querySelectorAll('[data-superadmin="true"]')) {
       el.hidden = !vis.esSuperAdmin;
     }
     $('#link-autorizar-google')?.addEventListener('click', () => {
       const url = (window.APP_CONFIG && window.APP_CONFIG.googleAuthUrl) || 'http://localhost:8088/auth/login';
       window.open(url, '_blank', 'noopener');
+    });
+    $('#btn-maestra-volver')?.addEventListener('click', () => {
+      const bloqueMaestra = $('#bloque-maestra');
+      const bloqueProg = $('#bloque-programaciones');
+      if (bloqueMaestra) bloqueMaestra.hidden = true;
+      if (bloqueProg) bloqueProg.hidden = false;
+    });
+    $('#btn-maestra-csv')?.addEventListener('click', () => {
+      if (!estado.maestraEvaluacion) return;
+      window.location.href = urlMaestraCsv();
     });
     // Las pestañas de admin (p.ej. Sincronizar) se ocultan para todos los
     // demás: son de a uno, pero la lista es la que manda.

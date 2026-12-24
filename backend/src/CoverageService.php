@@ -475,6 +475,131 @@ final class CoverageService
     }
 
     /**
+     * La MAESTRA completa de una evaluación: TODOS sus empleados (los activos y
+     * los inactivos), con si aplicaron, cuándo y los datos de la persona.
+     *
+     * Es la lista de la pantalla "Maestra Empleados": a diferencia de los
+     * pendientes, acá entra todo el mundo de la evaluación, haya aplicado o no.
+     *
+     * @param array<string,string> $filtros
+     * @return array<int, array<string,string>>
+     */
+    public function maestraDe(string $evaluacion, array $filtros = []): array
+    {
+        $evaluacion = trim($evaluacion);
+        $estados = $this->leerEstadosDeAsistencia($evaluacion);
+
+        $filas = [];
+        foreach ($this->leerEmpleados() as $empleado) {
+            if ($empleado['evaluacion_id'] !== $evaluacion) {
+                continue;
+            }
+            if (!$this->pasaFiltros($empleado, $filtros)) {
+                continue;
+            }
+            $estado = $estados[$empleado['id']] ?? null;
+            $filas[] = [
+                'id' => $empleado['id'],
+                'cedula' => $empleado['cedula'],
+                'nombre_completo' => $empleado['nombre_completo'],
+                'cargo' => $empleado['cargo'],
+                'entidad' => $empleado['entidad'],
+                'ciudad' => $empleado['ciudad'],
+                'region' => $empleado['region'],
+                'area_1' => $empleado['area_1'],
+                'area_2' => $empleado['area_2'],
+                'area_3' => $empleado['area_3'],
+                'area_4' => $empleado['area_4'],
+                'forma' => $empleado['forma'],
+                'estado_asistencia' => $estado['estado'] ?? 'Pendiente',
+                'fecha_asistencia' => $estado['fecha'] ?? '',
+                'activo' => $empleado['estado'] === '1' ? '1' : '',
+            ];
+        }
+
+        return $filas;
+    }
+
+    /**
+     * El CSV de la maestra: la MISMA estructura que el de los pendientes
+     * (para poder compararlos), pero con TODOS los empleados de la evaluación,
+     * apliquen o no.
+     *
+     * @param array<string,string> $filtros
+     */
+    public function maestraCsv(string $evaluacion, array $filtros = []): string
+    {
+        $lineas = [];
+        $encabezado = [
+            'id', 'cedula', 'nombre_completo', 'entidad', 'ciudad', 'region',
+            'area_1', 'area_2', 'area_3', 'area_4', 'cargo', 'forma',
+        ];
+        $lineas[] = self::filaCsv($encabezado);
+
+        foreach ($this->maestraDe($evaluacion, $filtros) as $empleado) {
+            $lineas[] = self::filaCsv([
+                $empleado['id'],
+                $empleado['cedula'],
+                $empleado['nombre_completo'],
+                $empleado['entidad'],
+                $empleado['ciudad'],
+                $empleado['region'],
+                $empleado['area_1'],
+                $empleado['area_2'],
+                $empleado['area_3'],
+                $empleado['area_4'],
+                $empleado['cargo'],
+                $empleado['forma'],
+            ]);
+        }
+
+        return "\xEF\xBB\xBF" . implode("\r\n", $lineas) . "\r\n";
+    }
+
+    /**
+     * El estado de cada persona en la evaluación: si aplicó (20), si no aplicó
+     * (21) o si no tiene registro (pendiente), con la fecha.
+     *
+     * @return array<string, array{estado:string, fecha:string}> id => estado
+     */
+    private function leerEstadosDeAsistencia(string $evaluacion): array
+    {
+        $evaluacion = trim($evaluacion);
+        if ($evaluacion === '') {
+            return [];
+        }
+
+        try {
+            $tabla = $this->leer('Asistencias');
+        } catch (\Throwable) {
+            return [];
+        }
+        $idx = self::indice($tabla['encabezado']);
+        $mapa = [];
+
+        foreach ($tabla['filas'] as $fila) {
+            $id = self::campo($fila, $idx, 'id_empleado');
+            $par = self::idEmpleado($id);
+            if ($par === null || $par['evaluacion_id'] !== $evaluacion) {
+                continue;
+            }
+            $fecha = self::fechaIso(self::campo($fila, $idx, 'datetime'));
+            if ($fecha === null) {
+                continue;
+            }
+            $codigo = self::campo($fila, $idx, 'estado');
+            $estado = $codigo === '21' ? 'No aplicó' : 'Aplicó';
+            // Si hay varias filas, gana la más reciente: el estado actual.
+            $previa = $mapa[$id] ?? null;
+            if ($previa === null || $fecha > $previa['fecha']) {
+                $mapa[$id] = ['estado' => $estado, 'fecha' => $fecha];
+            }
+        }
+
+        return $mapa;
+    }
+
+    /**
      * Asistencias que cuentan: estado 20 (Aplicó), de la evaluación pedida, con
      * fecha válida. Se deduplica por (empleado, día): dos registros del mismo
      * día son la misma persona, no dos.

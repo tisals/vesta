@@ -891,6 +891,83 @@ $router->get('/api/faltantes', $protegido(function () use ($capa, $json, $enAlca
     }
 }));
 
+/** La maestra completa de una evaluación: todos sus empleados y su estado. */
+$router->get('/api/maestra', $protegido(function () use ($capa, $json, $enAlcance, $actor): void {
+    $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
+    if ($evaluacion === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
+        return;
+    }
+    $a = $actor();
+    if (!$a['esAdmin']) {
+        $json(['ok' => false, 'error' => 'Acceso denegado: la maestra es para el equipo (admin, super admin o líder).'], 403);
+        return;
+    }
+    $filtros = [];
+    foreach ([
+        'entidad', 'ciudad', 'region', 'area_1', 'area_2', 'area_3', 'area_4',
+        'cargo', 'sede', 'forma',
+    ] as $clave) {
+        $valor = trim((string)($_GET[$clave] ?? ''));
+        if ($valor !== '') {
+            $filtros[$clave] = $valor;
+        }
+    }
+    try {
+        $conexion = $capa();
+        if (!$enAlcance($conexion, $evaluacion)) {
+            return;
+        }
+        $servicio = new App\CoverageService($conexion);
+        $filas = $servicio->maestraDe($evaluacion, $filtros);
+        $json([
+            'ok' => true,
+            'evaluacion' => $evaluacion,
+            'filas' => $filas,
+            'total' => count($filas),
+        ]);
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+}));
+
+/** El CSV de la maestra completa (todos los empleados, apliquen o no). */
+$router->get('/api/maestra.csv', $protegido(function () use ($capa, $json, $enAlcance, $actor): void {
+    $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
+    if ($evaluacion === '') {
+        $json(['ok' => false, 'error' => 'Falta el parámetro evaluacion.'], 400);
+        return;
+    }
+    $a = $actor();
+    if (!$a['esAdmin']) {
+        $json(['ok' => false, 'error' => 'Acceso denegado: la maestra es para el equipo (admin, super admin o líder).'], 403);
+        return;
+    }
+    $filtros = [];
+    foreach ([
+        'entidad', 'ciudad', 'region', 'area_1', 'area_2', 'area_3', 'area_4',
+        'cargo', 'sede', 'forma',
+    ] as $clave) {
+        $valor = trim((string)($_GET[$clave] ?? ''));
+        if ($valor !== '') {
+            $filtros[$clave] = $valor;
+        }
+    }
+    try {
+        $conexion = $capa();
+        if (!$enAlcance($conexion, $evaluacion)) {
+            return;
+        }
+        $servicio = new App\CoverageService($conexion);
+        $csv = $servicio->maestraCsv($evaluacion, $filtros);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="maestra.csv"');
+        echo $csv;
+    } catch (Throwable $e) {
+        $json(['ok' => false, 'error' => $e->getMessage()], 500);
+    }
+}));
+
 /** Resultados BRP (gauges) de la tabulación vigente, por dimensión y grupo. */
 $router->get('/api/resultados', $protegido(function () use ($capa, $json, $enAlcance): void {
     $evaluacion = trim((string)($_GET['evaluacion'] ?? ''));
