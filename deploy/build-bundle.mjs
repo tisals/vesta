@@ -116,6 +116,27 @@ function contarArchivos(target) {
 
 console.log('Armando el bundle de Vesta...\n');
 
+/*
+ * --solo-codigo: solo sincroniza el codigo al bundle que YA esta (el de dev).
+ *
+ * El bundle es lo que corre la app local, asi que un cambio del repo no se ve
+ * en dev hasta que se sincroniza. Estavia no rehace el vendor en un container
+ * (lento) ni toca `vendor/`, `secrets/` ni el `.env` del bundle (ahi vive el
+ * token de Google autorizado), y se puede hacer con la app local corriendo.
+ */
+if (args.includes('--solo-codigo')) {
+  const destino = path.join(OUT, 'vesta');
+  if (!fs.existsSync(destino)) fail(`no existe el bundle: ${destino}`);
+  copyDir(path.join(BACKEND, 'public'), path.join(destino, 'public'));
+  copyDir(path.join(BACKEND, 'src'), path.join(destino, 'src'));
+  copyFile(path.join(BACKEND, 'composer.json'), path.join(destino, 'composer.json'));
+  const version = JSON.parse(fs.readFileSync(path.join(destino, 'composer.json'), 'utf8')).version;
+  console.log(`  codigo sincronizado al bundle: ${destino}`);
+  console.log(`  version del bundle: ${version}`);
+  console.log('  (vendor/, secrets/ y .env del bundle NO se tocaron)');
+  process.exit(0);
+}
+
 fs.rmSync(INPUT, { recursive: true, force: true });
 const HOME = path.join(INPUT, 'vesta');
 fs.mkdirSync(path.join(HOME, 'public'), { recursive: true });
