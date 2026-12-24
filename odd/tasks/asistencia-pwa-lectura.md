@@ -1249,3 +1249,11 @@ Y tres cosas que se leen mal si no se saben:
 - Ahora el grupo y sus pestañas usan **`esSuperAdmin`** (`admin`, `superadmin`, `administrador de app`; la líder **no**). La líder sigue viendo el dashboard, los resultados, la fase de campo y los enlaces de AppSheet ✓.
 - **Y no es solo el menú**: `POST /api/sincronizar-tabular` ahora exige `esSuperAdmin` también (antes aceptaba a la líder). Ocultar el botón y dejar la ruta abierta era un agujero.
 - Verificación: `tests/php/index-routes.test.php` ahora fija que la ruta exige `esSuperAdmin`; suite PHP **669 asserts / 13 archivos** y JS **90/90**; producción en **1.7.14** (SW `brp-lectura-v18`). Issue #38 y PR #36 del repo de la app (mergeados).
+
+### L64 — 2026-12-24 — el bundle de dev se sincroniza con un comando
+
+**Síntoma**: después del cambio del menú de Administración (L63), el **bundle de dev seguía en la versión anterior**: la app local corre desde `deploy/dist/vesta` y un cambio del repo no se ve ahí hasta que se sincroniza.
+
+- Antes había que rehacer el bundle entero (con container, `composer install` incluido) o copiar archivos a mano. Y rehacerlo **con la app local corriendo** es lo que rompió el bundle en L62 (Windows bloquea el directorio y el `rm` lo dejaba a medias).
+- Ahora el build tiene un modo rápido: `node deploy/build-bundle.mjs --solo-codigo` sincroniza `src/`, `public/` y `composer.json` al bundle que ya está, **sin tocar `vendor/`, `secrets/` ni el `.env`** (ahí vive el token de Google autorizado) y **se puede usar con la app corriendo** ✓.
+- Verificación: el bundle de dev quedó en **1.7.14** ✓ y el `/api/salud` local responde esa versión ✓. PR #39 del repo de la app (mergeado) y la plantilla del skill lo documenta.
