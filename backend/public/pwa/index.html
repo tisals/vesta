@@ -386,6 +386,29 @@
         </div>
       </div>
       <p class="ayuda" id="maestra-evaluacion"></p>
+      <div id="maestra-meta" class="prog-eval-resumen" hidden></div>
+
+      <!-- Filtros de la maestra: cédula, nombre y cargo. -->
+      <div class="param-panel">
+        <div class="param-grid">
+          <div class="campo">
+            <label for="f-maestra-cedula">Cédula</label>
+            <input id="f-maestra-cedula" type="search" inputmode="numeric" autocomplete="off">
+          </div>
+          <div class="campo">
+            <label for="f-maestra-nombre">Nombre</label>
+            <input id="f-maestra-nombre" type="search" autocomplete="off">
+          </div>
+          <div class="campo">
+            <label for="f-maestra-cargo">Cargo</label>
+            <input id="f-maestra-cargo" type="search" autocomplete="off">
+          </div>
+          <div class="campo cob-accion-celda">
+            <button class="boton secundario" id="btn-maestra-limpiar" type="button">Limpiar</button>
+          </div>
+        </div>
+      </div>
+
       <div id="lista-maestra" class="cards-lista"></div>
     </div>
 

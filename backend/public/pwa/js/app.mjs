@@ -261,6 +261,55 @@ export function faltantesDe(maestra, asistentes) {
   return Math.max(0, m - a);
 }
 
+/** Texto normalizado para buscar: minúsculas y sin tildes. */
+function normalizarBusqueda(texto) {
+  return String(texto ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Filtra las filas de la maestra por cédula, nombre y cargo.
+ *
+ * Cada filtro es "contiene" y se combinan entre sí: la cédula se compara solo
+ * con sus dígitos (así "10.01" encuentra 1001), y nombre y cargo sin distinguir
+ * mayúsculas ni tildes.
+ */
+export function filtrarMaestra(filas, filtros = {}) {
+  const lista = Array.isArray(filas) ? filas : [];
+  const cedula = String(filtros.cedula ?? '').replace(/\D+/g, '');
+  const nombre = normalizarBusqueda(filtros.nombre);
+  const cargo = normalizarBusqueda(filtros.cargo);
+  return lista.filter((fila) => {
+    if (cedula !== '') {
+      const digitos = String(fila.cedula ?? '').replace(/\D+/g, '');
+      if (!digitos.includes(cedula)) return false;
+    }
+    if (nombre !== '' && !normalizarBusqueda(fila.nombre_completo).includes(nombre)) return false;
+    if (cargo !== '' && !normalizarBusqueda(fila.cargo).includes(cargo)) return false;
+    return true;
+  });
+}
+
+/** Los metadatos de la maestra: total, activos, inactivos y cuántos asistieron. */
+export function resumenMaestra(filas) {
+  const lista = Array.isArray(filas) ? filas : [];
+  let activos = 0;
+  let asistieron = 0;
+  for (const fila of lista) {
+    if (String(fila.activo ?? '') === '1') activos++;
+    if (String(fila.estado_asistencia ?? '') === 'Aplicó') asistieron++;
+  }
+  return {
+    total: lista.length,
+    activos,
+    inactivos: lista.length - activos,
+    asistieron,
+  };
+}
+
 /**
  * Evaluación que abre la app: la de mayor maestra. La primera de la lista con
  * gente era una evaluación chica (41 activos) y la tabulación vigente —que no
@@ -605,6 +654,7 @@ function iniciar() {
     puedeVerMaestra: false,
     maestraEvaluacion: '',
     maestraFilas: [],
+    maestraFiltros: { cedula: '', nombre: '', cargo: '' },
     busquedaEmpleados: '',
     busquedaCerrada: false,
     campoPsicologo: false,
@@ -1883,6 +1933,9 @@ function iniciar() {
     if (bloqueProg) bloqueProg.hidden = true;
     if (bloqueMaestra) bloqueMaestra.hidden = false;
 
+    // Una evaluación nueva abre con los filtros limpios.
+    limpiarFiltrosMaestra();
+
     const titulo = $('#maestra-evaluacion');
     if (titulo) {
       const nombre = ev
@@ -1890,6 +1943,9 @@ function iniciar() {
         : evaluacion;
       titulo.textContent = `${nombre} · ${evaluacion}`;
     }
+
+    const meta = $('#maestra-meta');
+    if (meta) meta.hidden = true;
 
     const lista = $('#lista-maestra');
     if (lista) lista.textContent = 'Cargando la maestra…';
@@ -1899,6 +1955,7 @@ function iniciar() {
       estado.maestraFilas = datos.filas || [];
       pintarMaestra();
     } catch (error) {
+      if (meta) meta.hidden = true;
       if (lista) {
         lista.textContent = '';
         const aviso = document.createElement('p');
@@ -1909,14 +1966,56 @@ function iniciar() {
     }
   }
 
+  /** Pone los filtros de la maestra en blanco (estado y campos). */
+  function limpiarFiltrosMaestra() {
+    estado.maestraFiltros = { cedula: '', nombre: '', cargo: '' };
+    for (const id of ['#f-maestra-cedula', '#f-maestra-nombre', '#f-maestra-cargo']) {
+      const campo = $(id);
+      if (campo) campo.value = '';
+    }
+  }
+
+  /** Los metadatos de la maestra: total, activos, inactivos y asistieron. */
+  function pintarMetaMaestra(filas) {
+    const box = $('#maestra-meta');
+    if (!box) return;
+    const r = resumenMaestra(filas);
+    box.hidden = false;
+    box.textContent = '';
+    const items = [
+      ['Total', formatearEntero(r.total)],
+      ['Activos', formatearEntero(r.activos)],
+      ['Inactivos', formatearEntero(r.inactivos)],
+      ['Asistieron', formatearEntero(r.asistieron)],
+    ];
+    for (const [rot, val] of items) {
+      const div = document.createElement('div');
+      div.className = 'prog-eval-stat';
+      const s1 = document.createElement('span');
+      s1.className = 'rotulo';
+      s1.textContent = rot;
+      const s2 = document.createElement('strong');
+      s2.textContent = val;
+      div.append(s1, s2);
+      box.append(div);
+    }
+  }
+
   /** Las filas de la maestra: entidad, persona y el estado de la asistencia. */
   function pintarMaestra() {
     const lista = $('#lista-maestra');
     if (!lista) return;
     lista.textContent = '';
-    const filas = estado.maestraFilas || [];
-    if (filas.length === 0) {
+    const todas = estado.maestraFilas || [];
+    const filas = filtrarMaestra(todas, estado.maestraFiltros);
+    // Los metadatos son de lo que se está viendo (con filtros aplicados).
+    pintarMetaMaestra(filas);
+    if (todas.length === 0) {
       lista.textContent = 'Esta evaluación no tiene empleados en su maestra.';
+      return;
+    }
+    if (filas.length === 0) {
+      lista.textContent = 'Ningún empleado coincide con los filtros.';
       return;
     }
     for (const fila of filas) {
@@ -1955,7 +2054,8 @@ function iniciar() {
     return construirUrl(apiBase(), 'maestra.csv', { evaluacion: estado.maestraEvaluacion || '' });
   }
 
-  async function cargarProgramaciones() {    try {
+  async function cargarProgramaciones() {
+    try {
       const ev = estado.progFiltros.evaluacion || '';
       const datos = await pedir('programaciones', ev ? { evaluacion: ev } : {});
       estado.programaciones = datos.programaciones || [];
@@ -2740,6 +2840,21 @@ function iniciar() {
     $('#btn-maestra-csv')?.addEventListener('click', () => {
       if (!estado.maestraEvaluacion) return;
       window.location.href = urlMaestraCsv();
+    });
+    // Filtros de la maestra: se aplican al escribir.
+    for (const [id, clave] of [
+      ['#f-maestra-cedula', 'cedula'],
+      ['#f-maestra-nombre', 'nombre'],
+      ['#f-maestra-cargo', 'cargo'],
+    ]) {
+      $(id)?.addEventListener('input', (evento) => {
+        estado.maestraFiltros[clave] = evento.target.value;
+        pintarMaestra();
+      });
+    }
+    $('#btn-maestra-limpiar')?.addEventListener('click', () => {
+      limpiarFiltrosMaestra();
+      pintarMaestra();
     });
     // Las pestañas de admin (p.ej. Sincronizar) se ocultan para todos los
     // demás: son de a uno, pero la lista es la que manda.
