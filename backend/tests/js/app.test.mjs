@@ -36,6 +36,8 @@ import {
   inicialesDe,
   fechaLegible,
   totalesPorForma,
+  filtrarMaestra,
+  resumenMaestra,
 } from '../../public/pwa/js/app.mjs';
 
 const HREF = 'https://brp.deseguridad.net/';
@@ -647,4 +649,54 @@ test('debePurgar detecta cambio de usuario', () => {
   assert.equal(debePurgar('ana', 'ana'), false);
   assert.equal(debePurgar(null, 'ana'), false);
   assert.equal(debePurgar('ana', null), true);
+});
+
+const FILAS_MAESTRA = [
+  {
+    id: 'EVM-1', cedula: '1001', nombre_completo: 'ANA PÉREZ', cargo: 'Gerente de Tecnología',
+    activo: '1', estado_asistencia: 'Aplicó', fecha_asistencia: '2026-03-10',
+  },
+  {
+    id: 'EVM-2', cedula: '1002', nombre_completo: 'LUIS DÍAZ', cargo: 'Analista',
+    activo: '1', estado_asistencia: 'No aplicó', fecha_asistencia: '2026-03-11',
+  },
+  {
+    id: 'EVM-3', cedula: '2003', nombre_completo: 'MARÍA RAMOS', cargo: 'Analista',
+    activo: '', estado_asistencia: 'Pendiente', fecha_asistencia: '',
+  },
+];
+
+test('filtrarMaestra filtra por cédula, nombre y cargo a la vez', () => {
+  assert.equal(filtrarMaestra(FILAS_MAESTRA, {}).length, 3, 'sin filtros muestra todo');
+  assert.deepEqual(
+    filtrarMaestra(FILAS_MAESTRA, { cedula: '1002' }).map((f) => f.id),
+    ['EVM-2'],
+    'cédula por contiene',
+  );
+  assert.deepEqual(
+    filtrarMaestra(FILAS_MAESTRA, { cedula: '10.01' }).map((f) => f.id),
+    ['EVM-1'],
+    'la cédula con puntos encuentra a la persona',
+  );
+  assert.deepEqual(
+    filtrarMaestra(FILAS_MAESTRA, { nombre: 'perez' }).map((f) => f.id),
+    ['EVM-1'],
+    'nombre sin tilde encuentra a Pérez',
+  );
+  assert.deepEqual(
+    filtrarMaestra(FILAS_MAESTRA, { cargo: 'analista', nombre: 'maria' }).map((f) => f.id),
+    ['EVM-3'],
+    'varios filtros se combinan (y coincidencia parcial)',
+  );
+  assert.equal(filtrarMaestra(FILAS_MAESTRA, { nombre: 'nadie' }).length, 0, 'sin coincidencias da lista vacía');
+});
+
+test('resumenMaestra cuenta total, activos, inactivos y asistieron', () => {
+  assert.deepEqual(resumenMaestra(FILAS_MAESTRA), {
+    total: 3,
+    activos: 2,
+    inactivos: 1,
+    asistieron: 1,
+  });
+  assert.deepEqual(resumenMaestra([]), { total: 0, activos: 0, inactivos: 0, asistieron: 0 });
 });
