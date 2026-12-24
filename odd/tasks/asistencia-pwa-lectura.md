@@ -1274,3 +1274,12 @@ Y tres cosas que se leen mal si no se saben:
 - **Pantalla nueva** `#bloque-maestra` ("Maestra Empleados"): lista **todos** los empleados de la evaluación elegida (activos e inactivos), con **estado de asistencia** (`Aplicó` / `No aplicó` / `Pendiente`), su fecha, cédula, nombre y cargo. Abre desde la tarjeta, vuelve con el icono de flecha y muestra solo esa evaluación ✓.
 - **Backend**: `CoverageService::maestraDe()` y `maestraCsv()`; rutas `GET /api/maestra` y `GET /api/maestra.csv`, ambas por `$protegido(...)`, exigiendo `esAdmin` y respetando `$enAlcance(...)`. El CSV tiene la **misma estructura que el de pendientes** (`id, cedula, nombre_completo, entidad, ciudad, region, area_1..4, cargo, forma`), pero incluye a todos, apliquen o no ✓.
 - Verificación: `tests/php/maestra.test.php` 15 asserts (RED → GREEN), `index-routes.test.php` 35 (exige `esAdmin` y alcance), suite PHP **690 asserts / 14 archivos** y JS **90/90**, gate de copy en verde. Dev y producción en **1.7.16** (SW `brp-lectura-v20`). PR #43 del repo de la app (mergeado).
+
+### L67 — 2026-12-24 — metadatos y filtros en la maestra de empleados
+
+**Pedido del owner (verbatim)**: «me faltan un par de metadatos en esta pantalla de maestra de empleados el total, los activos e ineactivos y los que asistieron. tambien el filtro por cedula, cargo y nombre. de resto lo veo bien».
+
+- **Metadatos** (`#maestra-meta`, patrón `prog-eval-resumen`): **Total**, **Activos**, **Inactivos** y **Asistieron** (`estado_asistencia = Aplicó`). Se calculan sobre lo que se está viendo (con filtros aplicados) ✓.
+- **Filtros** por **cédula**, **nombre** y **cargo** (contiene, se combinan; la cédula se compara por dígitos así "10.01" encuentra 1001; nombre y cargo sin mayúsculas ni tildes), con botón **Limpiar** ✓. Al abrir una evaluación nueva, filtros en blanco.
+- **Funciones puras** exportadas y probadas: `filtrarMaestra(filas, filtros)` y `resumenMaestra(filas)`; el resto usa el mismo patrón de los filtros de programaciones.
+- Verificación: RED → GREEN en `tests/js/app.test.mjs` (2 tests nuevos); suite JS **92/92**, PHP **690 asserts / 14 archivos**, gate de copy en verde. Dev y producción en **1.7.17** (SW `brp-lectura-v21`). PR #45 del repo de la app (mergeado).
