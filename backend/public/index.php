@@ -930,8 +930,8 @@ $router->get('/api/resultados', $protegido(function () use ($capa, $json, $enAlc
 $router->post('/api/sincronizar-tabular', $protegido(function () use ($capa, $json, $actor, $enAlcance, $factory): void {
     try {
         $a = $actor();
-        if (!$a['esAdmin']) {
-            $json(['ok' => false, 'error' => 'Acceso denegado: se requiere rol de administrador.'], 403);
+        if (!$a['esSuperAdmin']) {
+            $json(['ok' => false, 'error' => 'Acceso denegado: se requiere rol de administrador de la app.'], 403);
             return;
         }
 

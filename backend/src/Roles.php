@@ -71,9 +71,10 @@ final class Roles
     /**
      * Los que administran la app DE VERDAD (sin la líder).
      *
-     * El grupo de Administración lo ve el admin y la líder del programa; lo
-     * que es solo del super admin (acciones que tocan la cuenta de Google
-     * del server) queda para estos.
+     * El grupo de Administración (Sincronizar) y las acciones de
+     * infraestructura (renovar el acceso de Google del server) son de estos:
+     * el admin de plataforma y el super admin de la app. La líder del
+     * programa administra el programa, no la app.
      */
     private const SUPERADMIN_DE_LA_APP = [
         'admin',
@@ -87,7 +88,7 @@ final class Roles
      * @param bool|null $rolesConfiables  override de `ROLES_CRM_CONFIABLES` (pruebas)
      * @param string $appSlug  la app whose vocabulary is used ('vesta')
      * @return array{email:string, rolId:int, rolNombre:string, rol:string, rolTexto:string,
-     *               esAdmin:bool, esLider:bool, esPsicologo:bool, esCliente:bool,
+     *               esAdmin:bool, esSuperAdmin:bool, esLider:bool, esPsicologo:bool, esCliente:bool,
      *               rolConocido:bool, puedeVerAplicacion:bool}
      */
     public static function desdeIdentidad(
@@ -178,7 +179,8 @@ final class Roles
         /*
          * El SUPER ADMIN: administra la app de verdad (la líder del programa
          * administra el programa, no la cuenta de Google del server). Es el
-         * unico que ve las acciones de infraestructura.
+         * unico que ve el grupo de Administracion y las acciones de
+         * infraestructura.
          */
         $esSuperAdmin = in_array($norm, self::SUPERADMIN_DE_LA_APP, true)
             || in_array($normGlobal, self::SUPERADMIN_DE_LA_APP, true)

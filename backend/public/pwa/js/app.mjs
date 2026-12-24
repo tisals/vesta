@@ -2594,9 +2594,11 @@ function iniciar() {
     for (const el of document.querySelectorAll('[data-grupo="asistencia"], .nav-raiz-btn[data-modulo="asistencia"]')) {
       el.hidden = !mostrarAsistencia;
     }
-    // Administración (Sincronizar): solo para admin.
+    // Administración (Sincronizar): solo para el super admin (el de plataforma
+    // y el que administra la app). La líder del programa administra el
+    // programa, no la app: no ve este grupo.
     for (const el of document.querySelectorAll('[data-grupo="admin"], .nav-raiz-btn[data-modulo="admin"]')) {
-      el.hidden = !esAdmin;
+      el.hidden = !vis.esSuperAdmin;
     }
     /*
      * El link de renovar el acceso de Google es del SUPER ADMIN: el grupo de
@@ -2613,7 +2615,7 @@ function iniciar() {
     // Las pestañas de admin (p.ej. Sincronizar) se ocultan para todos los
     // demás: son de a uno, pero la lista es la que manda.
     for (const tab of document.querySelectorAll('.tab[data-admin="true"]')) {
-      tab.hidden = !esAdmin;
+      tab.hidden = !vis.esSuperAdmin;
     }
 
     /*
