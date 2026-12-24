@@ -750,7 +750,7 @@ function iniciar() {
     const porDefecto = evaluacionPorDefecto(estado.evaluaciones) || estado.evaluaciones[0];
     select.value = porDefecto.id;
     estado.evaluacion = porDefecto.id;
-    marcarInsignia('#insignia-fuente', datos.fuente ? `fuente: ${datos.fuente}` : '');
+    // La fuente del dato va en el pie de la app, no en el header.
   }
 
   // -------------------------------------------------------------- filtros --
@@ -860,11 +860,13 @@ function iniciar() {
     const lista = $('#usuario-fechas');
     if (!lista) return;
     const fechas = estado.fechas || {};
+    /*
+     * Solo el CORTE de asistencia: las otras fechas (tabulación, cierre de
+     * retiros, resultados) se mostraban en el menu y en las insignias del
+     * header, y para todos los roles eran ruido (muchas veces "Sin dato").
+     */
     const filas = [
       ['Corte de asistencia', fechas.corte],
-      ['Tabulación', fechas.tabulacion],
-      ['Cierre de retiros', fechas.cierreRetiros],
-      ['Resultados', fechas.resultados],
     ];
     lista.textContent = '';
     for (const [rotulo, valor] of filas) {
@@ -966,13 +968,10 @@ function iniciar() {
       }));
     }
 
-    marcarInsignia('#insignia-corte', corte ? `corte ${fechaCorta(corte)}` : '');
     $('#pie-fuente').textContent = payload?.fuente ? `Fuente: ${payload.fuente}` : '';
 
-    /* Las fechas del proceso también van al menú de usuario. */
+    /* La fecha del corte vive en el menu de usuario, no en el header. */
     estado.fechas.corte = corte || null;
-    estado.fechas.cierreRetiros = vm.estadoProceso.cierreRetiros || null;
-    estado.fechas.resultados = (vm.fuentes && vm.fuentes.resultados && vm.fuentes.resultados.actualizadoEn) || null;
     pintarFechasUsuario();
 
     pintarHistograma(vm.porDia);
@@ -1507,10 +1506,9 @@ function iniciar() {
     ponerKpi('#kpi-res-formaa', fila ? formatearEntero(fila.participantesA) : SIN_DATO);
     ponerKpi('#kpi-res-formab', fila ? formatearEntero(fila.participantesB) : SIN_DATO);
 
-    // La fecha de tabulacion de la fila elegida (la hoja la trae por fila).
-    marcarInsignia('#insignia-tabulacion', fila && fila.fecha ? `tabulación ${fila.fecha}` : '');
+    // La fecha de tabulacion de la fila elegida: ya no va en el header ni en el
+    // menu de usuario (se mostraban para todos los roles y eran ruido).
     estado.fechas.tabulacion = (fila && fila.fecha) || null;
-    pintarFechasUsuario();
 
     const cobWrap = $('#gauge-cobertura-res');
     if (cobWrap) {
