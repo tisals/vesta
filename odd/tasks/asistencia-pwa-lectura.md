@@ -1257,3 +1257,11 @@ Y tres cosas que se leen mal si no se saben:
 - Antes había que rehacer el bundle entero (con container, `composer install` incluido) o copiar archivos a mano. Y rehacerlo **con la app local corriendo** es lo que rompió el bundle en L62 (Windows bloquea el directorio y el `rm` lo dejaba a medias).
 - Ahora el build tiene un modo rápido: `node deploy/build-bundle.mjs --solo-codigo` sincroniza `src/`, `public/` y `composer.json` al bundle que ya está, **sin tocar `vendor/`, `secrets/` ni el `.env`** (ahí vive el token de Google autorizado) y **se puede usar con la app corriendo** ✓.
 - Verificación: el bundle de dev quedó en **1.7.14** ✓ y el `/api/salud` local responde esa versión ✓. PR #39 del repo de la app (mergeado) y la plantilla del skill lo documenta.
+
+### L65 — 2026-12-24 — el header y el menú muestran solo el corte de asistencia
+
+**Pedido del owner (verbatim)**: «creo que solo falta quitar lo que resalto en rojo para todos los roles» (en una captura del menú de usuario, con tachadas las insignias **CORTE** y **TABULACIÓN** del header, y en el bloque "Última actualización" las filas **Tabulación**, **Cierre de retiros** y **Resultados**).
+
+- Se quitan, **para todos los roles** (no dependía del rol ✗): las insignias `CORTE` y `TABULACIÓN` del header, y las tres filas del menú de usuario. En el menú queda **solo "Corte de asistencia"** ✓ (muchas de las que se quitaban salían como "Sin dato" ✗).
+- La fuente del dato sigue en el pie de la app ✓ (se fue una llamada muerta a una insignia que ya no existía ✗).
+- Verificación: suite JS **90/90** y PHP **669 asserts / 13 archivos**; dev y producción en **1.7.15** (SW `brp-lectura-v19`). PR #41 del repo de la app (mergeado).
