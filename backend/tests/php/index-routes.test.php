@@ -128,8 +128,8 @@ Prueba::afirmar(
     'la sincronización pasa por $protegido(...)'
 );
 Prueba::afirmar(
-    str_contains($bloqueSync, 'esAdmin'),
-    'la sincronización exige rol de administrador'
+    str_contains($bloqueSync, 'esSuperAdmin'),
+    'la sincronización exige al super admin (el de plataforma o el de la app), no a la líder del programa'
 );
 Prueba::afirmar(
     str_contains($bloqueSync, '$enAlcance('),
