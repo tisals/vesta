@@ -1283,3 +1283,10 @@ Y tres cosas que se leen mal si no se saben:
 - **Filtros** por **cédula**, **nombre** y **cargo** (contiene, se combinan; la cédula se compara por dígitos así "10.01" encuentra 1001; nombre y cargo sin mayúsculas ni tildes), con botón **Limpiar** ✓. Al abrir una evaluación nueva, filtros en blanco.
 - **Funciones puras** exportadas y probadas: `filtrarMaestra(filas, filtros)` y `resumenMaestra(filas)`; el resto usa el mismo patrón de los filtros de programaciones.
 - Verificación: RED → GREEN en `tests/js/app.test.mjs` (2 tests nuevos); suite JS **92/92**, PHP **690 asserts / 14 archivos**, gate de copy en verde. Dev y producción en **1.7.17** (SW `brp-lectura-v21`). PR #45 del repo de la app (mergeado).
+
+### L68 — 2026-12-28 — el CRM ya tiene el NIT de la entidad 2197 y la app asignada
+
+- El owner aplicó en el CRM lo que pedía **`crm-laravel#31`** (issue cerrado): la entidad **2197 (AVAL VALOR COMPARTIDO, NIT 9019405708)** ya trae su `identificacion`, y la app `vesta` queda asignada a las entidades de los clientes del programa ✓.
+- **Cómo queda la app**: el alcance se resuelve por **NIT** (`entidad.identificacion` ↔ `Empresas.identificacion` de la hoja), que es la única clave estable entre el CRM y la hoja. El parche por nombre (`Alcance.php`, sin sufijo societario, exige unicidad y **falla cerrado**) queda como **red de seguridad**, ya no como camino normal ✓.
+- **Sin cambio de código**: la app sigue en **1.7.17** (SW `brp-lectura-v21`) en dev y producción; esto es **dato del CRM**, no release.
+- **Pendiente de comprobación visual** (del owner, 1 minuto): entrar como la clienta de AVC y confirmar que ya ve sus datos, y que su `/api/me` trae el NIT en `alcance.nits`.
