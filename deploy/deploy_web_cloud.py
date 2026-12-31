@@ -365,17 +365,36 @@ def main():
                       os.environ.get("VESTA_SHEET_REGISTRO_ID", "1mc6bj9UgiXl_W_a-cFWrxsNcwddykV0XOlhOgynfSOY"))
         set_env_value(client, "%s/.env" % app_home, "GOOGLE_SHEET_MAESTRA_ID",
                       os.environ.get("VESTA_SHEET_MAESTRA_ID", "1O52YsfF_YFCmkC1LYfDbIeKPpa87eC9gLobC9zFAiRw"))
+        # El redirect URI del server: tiene que estar EXACTAMENTE en la consola
+        # de Google (URIs de redireccion autorizadas). Antes apuntaba a
+        # '/auth/callback', que no estaba registrado: autorizar desde el server
+        # moria con 'Error 400: redirect_uri_mismatch'. El alias '/callback'
+        # existe en el backend justamente para esto.
         set_env_value(client, "%s/.env" % app_home, "OAUTH_REDIRECT_URI",
-                      os.environ.get("VESTA_OAUTH_REDIRECT_URI", "https://vesta.tecnoinnsoft.com/auth/callback"))
-        if os.environ.get("VESTA_USE_SERVICE_ACCOUNT", "0") == "1":
+                      os.environ.get("VESTA_OAUTH_REDIRECT_URI", "https://vesta.tecnoinnsoft.com/callback"))
+        # La capa de datos: las hojas de Google.
+        #
+        # Service account (preferido): sin persona, sin consentimiento y sin
+        # refresh token que caduque cada 7 dias. La llave tiene que estar en
+        # secrets/ de ESTE equipo; si no esta, se cae al OAuth.
+        #
+        # OAuth (fallback): refresh token de una persona. El service account
+        # anterior estaba MUERTO: su proyecto de Google fue borrado ("Project
+        # #461021783972 has been deleted").
+        secrets_dir = os.path.join(REPO, "backend", "secrets")
+        llave_sa = os.path.join(secrets_dir, "service-account.json")
+        flag_sa = os.environ.get("VESTA_USE_SERVICE_ACCOUNT", "1") == "1"
+        usar_sa = flag_sa and os.path.exists(llave_sa)
+        if usar_sa:
             set_env_value(client, "%s/.env" % app_home, "GOOGLE_APPLICATION_CREDENTIALS",
                           "secrets/service-account.json")
+            log("  [3/5] .env: service account (sin token de persona)")
         else:
-            # OAuth con refresh token (sin consentimiento humano ni token que
-            # expire). El service account que habia esta MUERTO: su proyecto
-            # de Google fue borrado ("Project #461021783972 has been deleted").
+            if flag_sa:
+                log("  [3/5] AVISO: VESTA_USE_SERVICE_ACCOUNT=1 pero no hay "
+                    "llave en backend/secrets/service-account.json: se usa OAuth")
             run(client, "sed -i '/^GOOGLE_APPLICATION_CREDENTIALS=/d' %s/.env" % app_home)
-        log("  [3/5] .env: secreto del broker, host del gateway (mercury), hojas de Google")
+            log("  [3/5] .env: OAuth con refresh token (sin consentimiento humano ni token que expire)")
 
     # 4. permisos -----------------------------------------------------------
     if not args.dry_run:
@@ -392,10 +411,25 @@ def main():
             log("  [4/5] token de Google: %s" % detalle_token)
         # Las credenciales de Google van al secrets/ del server (nunca al repo,
         # nunca al document root).
+        #
+        # La llave BUENA del service account se sube siempre que este en este
+        # equipo: el server puede tener la MUERTA (la del .bak, de un proyecto
+        # de Google que fue borrado) y sin esto la app seguia sin leer la hoja.
+        # El .bak solo se sube cuando no hay llave buena.
         secrets_dir = os.path.join(REPO, "backend", "secrets")
-        for nombre, remoto in (("service-account.json", "service-account.json"),
-                               ("service-account.json.bak", "service-account.json"),
-                               ("oauth-client.json", "oauth-client.json"),
+        llave_buena = os.path.join(secrets_dir, "service-account.json")
+        llave_vieja = os.path.join(secrets_dir, "service-account.json.bak")
+        if os.path.exists(llave_buena):
+            sftp_put(client, llave_buena, "%s/secrets/service-account.json" % app_home)
+            run(client, "chmod 600 %s/secrets/service-account.json" % app_home)
+            log("  [4/5] service account: se sube la llave de este equipo")
+        elif os.path.exists(llave_vieja):
+            sftp_put(client, llave_vieja, "%s/secrets/service-account.json" % app_home)
+            run(client, "chmod 600 %s/secrets/service-account.json" % app_home)
+            log("  [4/5] AVISO: se sube la llave vieja (.bak): su proyecto de Google "
+                "puede estar borrado y la app no va a leer la hoja")
+
+        for nombre, remoto in (("oauth-client.json", "oauth-client.json"),
                                ("tokens.json", "tokens.json")):
             if remoto == "tokens.json" and not token_vivo:
                 continue
@@ -408,12 +442,8 @@ def main():
                 local = os.path.join(secrets_dir, nombre)
                 if not os.path.exists(local):
                     continue
-            if remoto == "service-account.json" and os.path.exists(
-                    os.path.join(secrets_dir, "service-account.json")):
-                pass  # ya existe el bueno: no lo pises con el .bak
-            else:
-                sftp_put(client, local, "%s/secrets/%s" % (app_home, remoto))
-                run(client, "chmod 600 %s/secrets/%s" % (app_home, remoto))
+            sftp_put(client, local, "%s/secrets/%s" % (app_home, remoto))
+            run(client, "chmod 600 %s/secrets/%s" % (app_home, remoto))
 
         cmds = [
             "chmod 640 %s/.env" % app_home,
