@@ -197,6 +197,44 @@ Prueba::afirmar(
 );
 
 /*
+ * El alcance NO puede quedar congelado en el login: un cambio en el CRM (un
+ * NIT nuevo, la app asignada a otra entidad) se tenía que ver cerrando
+ * sesión y volviendo a entrar.
+ */
+Prueba::grupo('el alcance se refresca solo y a mano');
+
+Prueba::afirmar(
+    str_contains($codigo, "'/api/alcance/refrescar'"),
+    'existe la ruta para refrescar el alcance a mano'
+);
+Prueba::afirmar(
+    str_contains($codigo, 'App\SsoAuth::alcanceAntiguo()'),
+    'las rutas protegidas refrescan el alcance cuando está viejo'
+);
+Prueba::afirmar(
+    str_contains($codigo, 'App\SsoAuth::guardarAlcance('),
+    'y lo guardan en la sesión'
+);
+Prueba::afirmar(
+    str_contains($codigo, "App\SsoAuth::token()"),
+    'el token de la sesión es lo que permite re-resolverlo'
+);
+
+$codigoSso = (string)file_get_contents(__DIR__ . '/../../src/SsoAuth.php');
+Prueba::afirmar(
+    str_contains($codigoSso, 'function guardarAlcance'),
+    'la sesión sabe guardar un alcance nuevo'
+);
+Prueba::afirmar(
+    str_contains($codigoSso, 'function alcanceAntiguo'),
+    'y saber si el que tiene está viejo'
+);
+Prueba::afirmar(
+    str_contains($codigoSso, "'alcance_resuelto_en'"),
+    'guardando cuándo se resolvió'
+);
+
+/*
  * El catálogo de evaluaciones se restringe para el psicólogo de campo: solo
  * las evaluaciones donde tiene programaciones (L39).
  */

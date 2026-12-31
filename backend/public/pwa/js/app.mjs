@@ -806,8 +806,25 @@ function iniciar() {
   // ----------------------------------------------------------- evaluación --
 
   async function cargarEvaluaciones(refrescar = false) {
-    const datos = await pedir('evaluaciones', refrescar ? { refrescar: '1' } : {});
-    estado.evaluaciones = Array.isArray(datos.evaluaciones) ? datos.evaluaciones : [];
+    let datos = await pedir('evaluaciones', refrescar ? { refrescar: '1' } : {});
+    let lista = Array.isArray(datos.evaluaciones) ? datos.evaluaciones : [];
+
+    /*
+     * Catálogo vacío: puede ser que el alcance de la sesión esté viejo (el
+     * CRM cambió y el usuario no ha vuelto a entrar). Se refresca el alcance
+     * una vez y se reintenta; si sigue vacío, es que de verdad no hay.
+     */
+    if (lista.length === 0) {
+      try {
+        await enviar('alcance/refrescar', {});
+        datos = await pedir('evaluaciones', refrescar ? { refrescar: '1' } : {});
+        lista = Array.isArray(datos.evaluaciones) ? datos.evaluaciones : [];
+      } catch {
+        /* Sin permiso o sin token: se sigue con lo que había. */
+      }
+    }
+
+    estado.evaluaciones = lista;
     const select = $('#f-evaluacion');
     select.textContent = '';
 
@@ -816,7 +833,7 @@ function iniciar() {
       opcion.value = '';
       opcion.textContent = 'Sin evaluaciones';
       select.append(opcion);
-      mostrarAviso('La fuente no tiene evaluaciones cargadas.');
+      mostrarAviso('No hay evaluaciones cargadas para tu alcance.');
       return;
     }
 

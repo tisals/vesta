@@ -1322,3 +1322,14 @@ Y tres cosas que se leen mal si no se saben:
 - **Verificación del alcance (que NO era el problema)**: el `alcance` cacheado en la sesión viva de producción estaba bien ⇒ `nits` con **8 NITs** (830057687, 9019405708, 860035827, 860002964, 800223957, 900034786, 901436224, 901307114), `sin_cliente` = 9021140010 (SOLUCIONES) y 9009354530 (Tecnoinnsoft), `sin_crm` = 900903463 (el NIT de SOLUCIONES en la hoja), `sin_identificacion` = la entidad 2438, `recibidos` = 11, `error` = null ⇒ el fix de Minerva **sí** llegó a producción y el catálogo debe mostrar **8 evaluaciones**.
 - **Pendiente**: por el NIT distinto, **SOLUCIONES CREATIVAS queda fuera** (el CRM dice 9021140010 y la hoja 900903463): alinear uno de los dos para que aparezca la novena.
 - Version **1.7.19** (SW `brp-lectura-v22`) en dev y producción ✓.
+
+### L71 — 2026-12-31 — el alcance deja de estar congelado en el login
+
+**El problema**: el alcance (qué clientes puede ver el usuario) se cruzaba con la hoja **una sola vez, en el login**, y quedaba cacheado en la sesión. Con el CRM cambiando (un NIT nuevo, la app asignada a otra entidad), la app seguía mostrando el catálogo viejo —o vacío— hasta que el usuario cerraba sesión y volvía a entrar. Pasó con el fix de `crm-laravel#31`: el NIT llegó a Minerva, pero la app no lo vio hasta el re-login.
+
+- La sesión ahora guarda **el token con el que se inició sesión** (`SsoAuth::token()`) y **cuándo se resolvió el alcance** (`alcance_resuelto_en`).
+- **Las rutas protegidas re-resuelven el alcance** cuando tiene más de 5 minutos (`SsoAuth::alcanceAntiguo()`): una llamada al gateway por sesión cada 5 minutos, y **nunca rompen la app** (si el CRM no responde, se conserva el alcance viejo y se anota en el log).
+- **`POST /api/alcance/refrescar`**: para hacerlo a mano, cuando el usuario sabe que el CRM cambió.
+- **El front reintenta el catálogo una vez** si llega vacío: refresca el alcance y vuelve a pedir las evaluaciones. El mensaje quedó honesto: "No hay evaluaciones cargadas para tu alcance."
+- Verificación: `index-routes.test.php` 47 asserts (la ruta existe, el refresco automático está en el guard, la sesión sabe guardar y fechar el alcance); suite PHP **702 asserts / 14 archivos** y JS **96/96**; gate de copy en verde (atrapó un "cerrá sesión" que se coló y se corrigió). Version **1.7.20** (SW `brp-lectura-v23`) en dev y producción ✓.
+- **Pendientes que siguen**: compartir la hoja de **registro** con el service account (403; solo la usa el cruce legacy) y alinear el NIT de **SOLUCIONES CREATIVAS** (hoja `900903463` vs Minerva `9021140010`), que por eso queda fuera de las 8 evaluaciones.
