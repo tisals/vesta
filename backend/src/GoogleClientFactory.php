@@ -79,6 +79,39 @@ class GoogleClientFactory
         return $this->serviceAccountPath() !== null;
     }
 
+    /**
+     * Cuántos días le quedan al refresh token (null si no se sabe).
+     *
+     * Con la pantalla de consentimiento en modo "Pruebas", Google emite un
+     * refresh token con vida de 7 días: `refresh_token_expires_in` dice
+     * cuánto le queda y `created` cuándo se emitió. Sin esto, el token moría
+     * un día sin avisar y la app se caía con un 500 ("El refresh token ya no
+     * sirve"). Con un service account no aplica (no hay token de persona).
+     *
+     * @return int|null 0 = ya venció; null = no se sabe
+     */
+    public function refreshExpiraEnDias(): ?int
+    {
+        $ruta = $this->tokenPath();
+        if (!file_exists($ruta)) {
+            return null;
+        }
+        $token = json_decode((string)file_get_contents($ruta), true);
+        if (!is_array($token)) {
+            return null;
+        }
+        $vida = (int)($token['refresh_token_expires_in'] ?? 0);
+        $creado = (int)($token['created'] ?? 0);
+        if ($vida <= 0 || $creado <= 0) {
+            return null;
+        }
+        $restante = ($creado + $vida) - time();
+        if ($restante <= 0) {
+            return 0;
+        }
+        return (int)floor($restante / 86400);
+    }
+
     public function hasRefreshToken(): bool
     {
         if (!file_exists($this->tokenPath())) {

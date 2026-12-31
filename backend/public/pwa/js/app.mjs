@@ -401,6 +401,34 @@ export function fechaCorta(iso) {
  *
  * También acepta la forma plana antigua ({ correo, rol }) por compatibilidad.
  */
+/**
+ * El item "Renovar acceso a la hoja" y su aviso.
+ *
+ * Con un **service account** no hay token de persona que renovar: el item se
+ * esconde (dejarlo seria mandarlo a un flujo que ya no aplica).
+ *
+ * Con **OAuth**, si el token esta por vencer se avisa: Google lo caduca a los
+ * 7 dias cuando la pantalla de consentimiento esta en modo Pruebas, y sin
+ * aviso la app se caia un dia con un 500.
+ *
+ * @param {object|null} salud respuesta de /api/salud
+ * @param {boolean} esSuperAdmin
+ */
+export function avisoTokenGoogle(salud, esSuperAdmin) {
+  const s = salud && typeof salud === 'object' ? salud : {};
+  const modo = String(s.modo ?? '').trim();
+  const conOauth = modo !== 'service account';
+  const dias = typeof s.refresh_expira_en === 'number' ? s.refresh_expira_en : null;
+  const porVencer = dias !== null && dias <= 7;
+  return {
+    mostrarItem: Boolean(esSuperAdmin) && conOauth,
+    mostrarAviso: Boolean(esSuperAdmin) && conOauth && porVencer,
+    texto: dias === 0
+      ? 'El acceso a la hoja ya vencio: autoriza de nuevo.'
+      : (dias === null ? '' : `El acceso a la hoja vence en ${dias} ${dias === 1 ? 'dia' : 'dias'}: autoriza de nuevo.`),
+  };
+}
+
 export function visibilidadRoles(me) {
   const m = me && typeof me === 'object' ? me : {};
   const id = m.identidad && typeof m.identidad === 'object' ? m.identidad : null;
@@ -2826,6 +2854,25 @@ function iniciar() {
 
     for (const el of document.querySelectorAll('[data-superadmin="true"]')) {
       el.hidden = !vis.esSuperAdmin;
+    }
+    /*
+     * "Renovar acceso a la hoja" solo tiene sentido con OAuth: con un service
+     * account no hay token de persona que renovar. Y si el token de OAuth esta
+     * por vencer, se avisa (con la pantalla de consentimiento en modo Pruebas
+     * Google lo caduca a los 7 dias y sin aviso la app se caia un dia).
+     */
+    const avisoGoogle = avisoTokenGoogle(salud, vis.esSuperAdmin);
+    const botonRenovar = $('#link-autorizar-google');
+    if (botonRenovar) {
+      botonRenovar.hidden = !avisoGoogle.mostrarItem;
+      botonRenovar.title = avisoGoogle.mostrarItem
+        ? 'Abre la autorizacion de Google en la maquina donde corre la app local'
+        : '';
+    }
+    const avisoVence = $('#aviso-token-google');
+    if (avisoVence) {
+      avisoVence.hidden = !avisoGoogle.mostrarAviso;
+      if (avisoGoogle.mostrarAviso) avisoVence.textContent = avisoGoogle.texto;
     }
     $('#link-autorizar-google')?.addEventListener('click', () => {
       const url = (window.APP_CONFIG && window.APP_CONFIG.googleAuthUrl) || 'http://localhost:8088/auth/login';

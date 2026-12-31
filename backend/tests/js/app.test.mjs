@@ -36,6 +36,7 @@ import {
   inicialesDe,
   fechaLegible,
   totalesPorForma,
+  avisoTokenGoogle,
   filtrarMaestra,
   resumenMaestra,
 } from '../../public/pwa/js/app.mjs';
@@ -649,6 +650,31 @@ test('debePurgar detecta cambio de usuario', () => {
   assert.equal(debePurgar('ana', 'ana'), false);
   assert.equal(debePurgar(null, 'ana'), false);
   assert.equal(debePurgar('ana', null), true);
+});
+
+test('avisoTokenGoogle: con service account no hay item de renovar ni aviso', () => {
+  const conSa = avisoTokenGoogle({ modo: 'service account', refresh_expira_en: null }, true);
+  assert.equal(conSa.mostrarItem, false, 'no hay token de persona que renovar');
+  assert.equal(conSa.mostrarAviso, false);
+});
+
+test('avisoTokenGoogle: con OAuth el item aparece solo para el super admin', () => {
+  assert.equal(avisoTokenGoogle({ modo: 'oauth' }, true).mostrarItem, true);
+  assert.equal(avisoTokenGoogle({ modo: 'oauth' }, false).mostrarItem, false);
+  assert.equal(avisoTokenGoogle(null, true).mostrarItem, true, 'si no se sabe el modo, se deja disponible');
+});
+
+test('avisoTokenGoogle: avisa cuando el token esta por vencer', () => {
+  const porVencer = avisoTokenGoogle({ modo: 'oauth', refresh_expira_en: 3 }, true);
+  assert.equal(porVencer.mostrarAviso, true);
+  assert.match(porVencer.texto, /vence en 3 dias/);
+
+  const vencido = avisoTokenGoogle({ modo: 'oauth', refresh_expira_en: 0 }, true);
+  assert.equal(vencido.mostrarAviso, true);
+  assert.match(vencido.texto, /ya vencio/);
+
+  const lejos = avisoTokenGoogle({ modo: 'oauth', refresh_expira_en: 30 }, true);
+  assert.equal(lejos.mostrarAviso, false, 'con 30 dias no se molesta al super admin');
 });
 
 const FILAS_MAESTRA = [

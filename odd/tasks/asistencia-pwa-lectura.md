@@ -1290,3 +1290,25 @@ Y tres cosas que se leen mal si no se saben:
 - **Cómo queda la app**: el alcance se resuelve por **NIT** (`entidad.identificacion` ↔ `Empresas.identificacion` de la hoja), que es la única clave estable entre el CRM y la hoja. El parche por nombre (`Alcance.php`, sin sufijo societario, exige unicidad y **falla cerrado**) queda como **red de seguridad**, ya no como camino normal ✓.
 - **Sin cambio de código**: la app sigue en **1.7.17** (SW `brp-lectura-v21`) en dev y producción; esto es **dato del CRM**, no release.
 - **Pendiente de comprobación visual** (del owner, 1 minuto): entrar como la clienta de AVC y confirmar que ya ve sus datos, y que su `/api/me` trae el NIT en `alcance.nits`.
+
+### L69 — 2026-12-31 — service account: la app deja de depender de un token de persona
+
+**Hechos verificados (no teoría):**
+- El token de Google de la persona **caducaba a los 7 días**: la respuesta de Google traía `refresh_token_expires_in: 604799` (7 días exactos) ⇒ la pantalla de consentimiento estaba en **modo Pruebas** ⇒ la app se caía cada semana con `El refresh token ya no sirve` y 500 en `/api/evaluaciones`.
+- El `refresh_token` de la app **ya normalizaba el NIT con dígito de verificación** (`Alcance::nitNormalizado()`: 10 dígitos → 9), así que el NIT de Minerva cruzaba bien con el de la hoja.
+- **Dev y prod leen hojas distintas**: dev = `1QT2OeLclK_GmghEraI64yktSK0o-hZo9VtVTdSy1aYA` (una **copia** con los nombres de empresa renombrados a "… COPIA", o sea el emparejamiento por nombre **apagado** en dev) y prod = `1O52YsfF_YFCmkC1LYfDbIeKPpa87eC9gLobC9zFAiRw` (la original, con los nombres reales). La de registro es la misma: `1mc6bj9UgiXl_W_a-cFWrxsNcwddykV0XOlhOgynfSOY`.
+- El **alcance se resuelve una vez, en el login**, y queda cacheado en la sesión (`SsoAuth::permitidos()`): un cambio en el CRM **no se ve hasta que el usuario vuelve a entrar**.
+
+**Qué se cambió (v1.7.18, SW `brp-lectura-v21`):**
+- **Service account** `mini-app@mercury-510213.iam.gserviceaccount.com`: sin persona, sin consentimiento y **sin token que caduque**. La llave vive en `secrets/` (local y server), nunca en el repo (`.gitignore` blindado con `*service-account*.json` y `backend/secrets/`).
+- El **deploy** usa el service account cuando hay llave (y cae al OAuth si no la hay) y **sube siempre la llave buena**: antes, si la buena estaba local, no subía ninguna y el server se quedaba con la **muerta** (proyecto de Google borrado).
+- **"Renovar acceso a la hoja"** (que era del super admin) **se esconde** con service account: no hay token de persona que renovar. Con OAuth sigue ahí y **avisa** si el token está por vencer.
+- **`/api/salud` dejó de mentir**: antes decía `autorizado: true` solo porque existía un `refresh_token` en el archivo, mientras la app estaba caída con 500. Ahora `autorizado` es real y publica `refresh_expira_en` (días que le quedan).
+- La **red de seguridad por nombre** queda en el código, pero solo sirve mientras las entidades lleguen sin NIT desde el CRM.
+
+**Verificación:** dev y producción en **1.7.18** con `modo: service account` ✓; el deploy lee la hoja en el server (`lectura de la hoja: OK`) ✓; suite JS **95/95** y PHP **695 asserts / 14 archivos** ✓; gate de copy en verde ✓.
+
+**Pendientes que dejó esto:**
+- Compartir la hoja de **registro** con el service account (403): solo la usa el cruce legacy (`CruceWriter`), no la app normal.
+- **Alcance congelado en el login**: cualquier cambio en el CRM exige re-login. Hay que re-resolverlo por pedido (o con un "refrescar alcance").
+- **SOLUCIONES CREATIVAS** tiene NIT distinto en la hoja (`900903463`) y en Minerva (`9021140010`): alinear uno de los dos.

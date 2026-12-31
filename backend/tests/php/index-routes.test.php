@@ -165,6 +165,38 @@ Prueba::afirmar(
 );
 
 /*
+ * El chequeo de salud tiene que ser honesto: con un refresh token vencido
+ * (Google lo caduca a los 7 días en modo Pruebas) decía 'autorizado: true'
+ * mientras la app estaba caída con 500.
+ */
+Prueba::grupo('el chequeo de salud dice la verdad sobre la credencial de Google');
+
+$posSalud = strpos($codigo, "'/api/salud'");
+$bloqueSalud = $posSalud === false ? '' : substr($codigo, $posSalud, 1600);
+Prueba::afirmar(
+    str_contains($bloqueSalud, 'refreshExpiraEnDias()'),
+    'el chequeo pregunta cuántos días le quedan al refresh token'
+);
+Prueba::afirmar(
+    str_contains($bloqueSalud, "'refresh_expira_en'"),
+    'y lo publica'
+);
+Prueba::afirmar(
+    str_contains($bloqueSalud, '$expira === null || $expira > 0'),
+    'con el token vencido NO dice que está autorizado'
+);
+
+$codigoFactory = (string)file_get_contents(__DIR__ . '/../../src/GoogleClientFactory.php');
+Prueba::afirmar(
+    str_contains($codigoFactory, 'function refreshExpiraEnDias'),
+    'la factory sabe calcular la vida que le queda al refresh token'
+);
+Prueba::afirmar(
+    str_contains($codigoFactory, 'refresh_token_expires_in'),
+    'leyendo el refresh_token_expires_in que devuelve Google'
+);
+
+/*
  * El catálogo de evaluaciones se restringe para el psicólogo de campo: solo
  * las evaluaciones donde tiene programaciones (L39).
  */
