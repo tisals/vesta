@@ -9,6 +9,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   resolverApiBase,
@@ -675,6 +676,21 @@ test('avisoTokenGoogle: avisa cuando el token esta por vencer', () => {
 
   const lejos = avisoTokenGoogle({ modo: 'oauth', refresh_expira_en: 30 }, true);
   assert.equal(lejos.mostrarAviso, false, 'con 30 dias no se molesta al super admin');
+});
+
+test('la salud se declara FUERA del try (si no, el front reventa con "salud is not defined")', () => {
+  const fuente = readFileSync(new URL('../../public/pwa/js/app.mjs', import.meta.url), 'utf8');
+  assert.match(
+    fuente,
+    /let\s+salud\s*=\s*null\s*;/,
+    'la salud se declara antes del try que la pide',
+  );
+  assert.doesNotMatch(
+    fuente,
+    /const\s+salud\s*=\s*await\s+pedir\('salud'/,
+    'no puede quedar const adentro del try: se usa mas abajo',
+  );
+  assert.match(fuente, /avisoTokenGoogle\(salud,/, 'y se usa en el item de renovar acceso');
 });
 
 const FILAS_MAESTRA = [

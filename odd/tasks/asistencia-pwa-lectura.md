@@ -1312,3 +1312,13 @@ Y tres cosas que se leen mal si no se saben:
 - Compartir la hoja de **registro** con el service account (403): solo la usa el cruce legacy (`CruceWriter`), no la app normal.
 - **Alcance congelado en el login**: cualquier cambio en el CRM exige re-login. Hay que re-resolverlo por pedido (o con un "refrescar alcance").
 - **SOLUCIONES CREATIVAS** tiene NIT distinto en la hoja (`900903463`) y en Minerva (`9021140010`): alinear uno de los dos.
+
+### L70 — 2026-12-31 — el front reventaba con "salud is not defined" (bug propio)
+
+**Síntoma**: en dev y en producción la pantalla mostraba `salud is not defined` y **no cargaban las evaluaciones**. Sin errores en la consola.
+
+- **Causa**: en `aplicarVisibilidadRoles()` la variable `salud` quedó declarada **const dentro del `try`** que la pide, y se usaba **más abajo** (para el item de "Renovar acceso a la hoja" y su aviso). Cuando la primera lectura de `/api/salud` fallaba, el `catch` vacío la dejaba sin declarar ⇒ `ReferenceError` ⇒ la función moría antes de resolver la visibilidad **y antes de cargar las evaluaciones**. El error no aparecía en la consola porque la llamada estaba dentro de un `try/catch` del arranque.
+- **Fix**: `salud` se declara con `let` **antes** del `try`, y un test estático lo fija (`app.test.mjs`: no puede quedar `const salud = await pedir('salud')` adentro del `try`). Suite JS **96/96**.
+- **Verificación del alcance (que NO era el problema)**: el `alcance` cacheado en la sesión viva de producción estaba bien ⇒ `nits` con **8 NITs** (830057687, 9019405708, 860035827, 860002964, 800223957, 900034786, 901436224, 901307114), `sin_cliente` = 9021140010 (SOLUCIONES) y 9009354530 (Tecnoinnsoft), `sin_crm` = 900903463 (el NIT de SOLUCIONES en la hoja), `sin_identificacion` = la entidad 2438, `recibidos` = 11, `error` = null ⇒ el fix de Minerva **sí** llegó a producción y el catálogo debe mostrar **8 evaluaciones**.
+- **Pendiente**: por el NIT distinto, **SOLUCIONES CREATIVAS queda fuera** (el CRM dice 9021140010 y la hoja 900903463): alinear uno de los dos para que aparezca la novena.
+- Version **1.7.19** (SW `brp-lectura-v22`) en dev y producción ✓.

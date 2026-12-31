@@ -2800,8 +2800,12 @@ function iniciar() {
   }
 
   async function aplicarVisibilidadRoles() {
+    // `salud` vive fuera del try: se usa mas abajo (para el item de renovar
+    // el acceso a la hoja y su aviso). Declarado adentro, el front reventaba
+    // con "salud is not defined" y no cargaba ni las evaluaciones.
+    let salud = null;
     try {
-      const salud = await pedir('salud', {});
+      salud = await pedir('salud', {});
       if (salud && salud.version && $('#pie-version')) {
         $('#pie-version').textContent = `v${salud.version}`;
       }
