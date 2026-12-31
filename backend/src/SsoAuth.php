@@ -250,6 +250,67 @@ final class SsoAuth
     }
 
     /**
+     * El token de Mercury con el que se inició sesión (lleva el sanctum del
+     * usuario dentro).
+     *
+     * Se guarda en la sesión para poder **re-resolver el alcance** cuando
+     * cambia el CRM: el alcance se cruzaba con la hoja una sola vez, en el
+     * login, y cualquier cambio (un NIT nuevo, la app asignada a otra
+     * entidad) obligaba a cerrar sesión y volver a entrar.
+     */
+    public static function token(): ?string
+    {
+        self::asegurarSesion();
+        $t = $_SESSION[self::CLAVE_SESION]['token'] ?? null;
+        $t = is_string($t) ? trim($t) : '';
+        return $t === '' ? null : $t;
+    }
+
+    /**
+     * Guarda un alcance nuevo en la sesión (sin rotar el id de sesión: no es
+     * un login nuevo, es el mismo usuario con el CRM actualizado).
+     */
+    public static function guardarAlcance(array $alcance): void
+    {
+        self::asegurarSesion();
+        if (!isset($_SESSION[self::CLAVE_SESION]) || !is_array($_SESSION[self::CLAVE_SESION])) {
+            return;
+        }
+        $_SESSION[self::CLAVE_SESION]['alcance'] = [
+            'nits' => array_values($alcance['nits'] ?? $alcance['permitidos'] ?? []),
+            'sin_cliente' => array_values($alcance['sin_cliente'] ?? []),
+            'sin_crm' => array_values($alcance['sin_crm'] ?? []),
+            'sin_identificacion' => array_values($alcance['sin_identificacion'] ?? []),
+            'por_nombre' => array_values($alcance['por_nombre'] ?? []),
+            'recibidos' => (int)($alcance['recibidos'] ?? 0),
+            'error' => $alcance['error'] ?? null,
+        ];
+        $_SESSION[self::CLAVE_SESION]['alcance_resuelto_en'] = time();
+    }
+
+    /**
+     * ¿El alcance de la sesión está viejo (o no existe)?
+     *
+     * Con el CRM cambiando (NITs, asignaciones), un alcance congelado en el
+     * login hacía que la app siguiera mostrando el catálogo viejo —o vacío—
+     * hasta que el usuario cerrara sesión. Se refresca solo cada pocos
+     * minutos.
+     */
+    public static function alcanceAntiguo(int $ttl = 300): bool
+    {
+        self::asegurarSesion();
+        $datos = $_SESSION[self::CLAVE_SESION] ?? null;
+        if (!is_array($datos)) {
+            return true;
+        }
+        $resuelto = (int)($datos['alcance_resuelto_en'] ?? 0);
+        if ($resuelto <= 0) {
+            return true;
+        }
+        return (time() - $resuelto) > $ttl;
+    }
+
+    /**
      * El alcance completo, para poder reportarlo: a qué clientes tiene
      * acceso, cuáles no se pudieron emparejar y por qué.
      *
@@ -315,7 +376,8 @@ final class SsoAuth
         array $permisos,
         array $alcance = [],
         array $rol = ['id' => 0, 'nombre' => ''],
-        array $apps = []
+        array $apps = [],
+        string $token = ''
     ): void {
         self::asegurarSesion();
         session_regenerate_id(true);
@@ -340,6 +402,11 @@ final class SsoAuth
                 'recibidos' => (int)($alcance['recibidos'] ?? 0),
                 'error' => $alcance['error'] ?? null,
             ],
+            // El token con el que se inició sesión: permite re-resolver el
+            // alcance cuando el CRM cambia, sin pedir otro login.
+            'token' => $token,
+            // Cuándo se resolvió el alcance por última vez.
+            'alcance_resuelto_en' => time(),
         ];
     }
 

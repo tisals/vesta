@@ -121,11 +121,28 @@ $enAlcance = static function (App\ConnectionLayer $conexion, string $evaluacion)
     return false;
 };
 
+/**
+ * Refresca el alcance de la sesión si está viejo.
+ *
+ * Se define antes que el refresco en sí (que se asigna más abajo, cuando ya
+ * se sabe resolver el alcance): por eso va por referencia.
+ */
+$refrescarAlcance = null;
+
 /** Envuelve un handler para que exija sesion antes de correrlo. */
-$protegido = static function (callable $handler) use ($exigirSesion): callable {
-    return static function (array $params = []) use ($handler, $exigirSesion): void {
+$protegido = static function (callable $handler) use ($exigirSesion, &$refrescarAlcance): callable {
+    return static function (array $params = []) use ($handler, $exigirSesion, &$refrescarAlcance): void {
         if (!$exigirSesion()) {
             return;
+        }
+        /*
+         * El alcance se resuelve en el login y se cachea en la sesión: sin
+         * esto, un cambio en el CRM (un NIT nuevo, la app asignada a otra
+         * entidad) no se veía hasta que el usuario cerrara sesión. Si está
+         * viejo, se re-resuelve solo.
+         */
+        if (is_callable($refrescarAlcance) && App\SsoAuth::alcanceAntiguo()) {
+            $refrescarAlcance();
         }
         $handler($params);
     };
@@ -243,6 +260,24 @@ $router->get('/api/salud', function () use ($factory, $capa, $json, $root): void
 // Solo lectura: la PWA consulta, no escribe. La escritura sigue siendo AppSheet.
 
 /**
+ * Refresca el alcance de cliente de la sesión.
+ *
+ * A mano, para cuando el CRM cambió (un NIT nuevo, la app asignada a otra
+ * entidad) y el usuario quiere verlo sin cerrar sesión. Con el refresco
+ * automático (cada pocos minutos) esto es el atajo.
+ */
+$router->post('/api/alcance/refrescar', $protegido(function () use ($json, $refrescarAlcance): void {
+    $refrescado = $refrescarAlcance();
+    $json([
+        'ok' => $refrescado,
+        'alcance' => App\SsoAuth::alcance(),
+        'mensaje' => $refrescado
+            ? 'Alcance actualizado con el CRM.'
+            : 'No se pudo actualizar el alcance: cierra sesión y vuelve a entrar.',
+    ], $refrescado ? 200 : 409);
+}));
+
+/**
  * Selector de evaluación: qué hay, de qué entidad y con cuánta gente.
  *
  * Para el psicólogo de campo (el que hace las sesiones) el catálogo se
@@ -346,6 +381,36 @@ $resolverAlcance = static function (string $token) use ($capa): array {
 };
 
 /**
+ * Re-resuelve el alcance de la sesión con el token que hay en ella.
+ *
+ * El alcance se cruzaba con la hoja UNA vez, en el login: si el CRM cambiaba
+ * (un NIT nuevo, la app asignada a otra entidad), la app seguía mostrando el
+ * catálogo viejo —o vacío— hasta que el usuario cerrara sesión. Ahora se
+ * refresca solo (cada pocos minutos) y a mano cuando se pida.
+ *
+ * Nunca rompe la app: si el CRM no responde, se conserva el alcance viejo.
+ */
+$refrescarAlcance = static function () use ($capa, $resolverAlcance): bool {
+    $token = App\SsoAuth::token();
+    if ($token === null) {
+        return false;
+    }
+    try {
+        $alcance = $resolverAlcance($token);
+    } catch (Throwable $e) {
+        error_log('asistencia/alcance: no se pudo refrescar: ' . $e->getMessage());
+        return false;
+    }
+    if (!empty($alcance['error'])) {
+        // El CRM no respondió: se deja el alcance que había.
+        error_log('asistencia/alcance: el gateway respondió con error: ' . (string)$alcance['error']);
+        return false;
+    }
+    App\SsoAuth::guardarAlcance($alcance);
+    return true;
+};
+
+/**
  * Callback del SSO: canjea el `code`, verifica el token del broker, pide la
  * identidad a /me/identity y abre sesión.
  *
@@ -413,7 +478,8 @@ $router->get('/sso/callback', function () use ($json, $capa, $resolverAlcance): 
             $identidad['permisos'],
             $alcance,
             $identidad['rol'],
-            $identidad['apps']
+            $identidad['apps'],
+            (string) $canje['token']
         );
         /*
          * Auditoría (S11): el inicio de sesión deja rastro en la pestaña
@@ -525,7 +591,8 @@ $router->post('/sso/login', function () use ($json, $capa, $resolverAlcance, $re
             $identidad['permisos'],
             $alcance,
             $identidad['rol'],
-            $identidad['apps']
+            $identidad['apps'],
+            (string) $login['token']
         );
         try {
             $rolesSso = App\Roles::desdeIdentidad($identidad, true);
