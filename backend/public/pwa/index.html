@@ -97,6 +97,11 @@
       -->
       <button class="tab" id="link-autorizar-google" type="button" data-superadmin="true" hidden
               title="Abre la autorizacion de Google en la maquina donde corre la app local">Renovar acceso a la hoja</button>
+      <!--
+        Aviso de que el token de Google esta por vencer. Con un service
+        account no aparece: no hay token de persona que renovar.
+      -->
+      <span class="ayuda" id="aviso-token-google" hidden></span>
     </div>
     <div class="nav-grupo" data-grupo="seguridad">
       <span class="nav-grupo-titulo">Seguridad</span>

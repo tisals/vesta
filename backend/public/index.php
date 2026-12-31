@@ -212,11 +212,27 @@ if (!App\SsoAuth::exigirSesionActiva()) {
 // ------------------------------------------------------------------ salud ----
 $router->get('/api/salud', function () use ($factory, $capa, $json, $root): void {
     $composer = @json_decode((string)@file_get_contents($root . '/composer.json'), true);
+    /*
+     * El chequeo de salud tiene que ser HONESTO: antes decia 'autorizado:
+     * true' solo porque existia un refresh_token en el archivo, y la app
+     * estaba caida con 500 mientras el endpoint juraba que todo bien.
+     *
+     * - Con service account: hay llave, y la llave no caduca.
+     * - Con OAuth: hay refresh token Y no está vencido (Google lo caduca a
+     *   los 7 días cuando la pantalla de consentimiento está en modo
+     *   Pruebas; `refresh_expira_en` dice cuántos días le quedan).
+     */
+    $expira = $factory->refreshExpiraEnDias();
+    $conServiceAccount = $factory->isServiceAccount();
+    $autorizado = $conServiceAccount
+        ? true
+        : ($factory->hasRefreshToken() && ($expira === null || $expira > 0));
     $json([
         'ok' => true,
         'version' => $composer['version'] ?? '1.2.0',
-        'modo' => $factory->isServiceAccount() ? 'service account' : 'oauth',
-        'autorizado' => $factory->hasRefreshToken(),
+        'modo' => $conServiceAccount ? 'service account' : 'oauth',
+        'autorizado' => $autorizado,
+        'refresh_expira_en' => $conServiceAccount ? null : $expira,
         'capa' => $capa()->nombre(),
         'sheet_registro' => $_ENV['GOOGLE_SHEET_REGISTRO_ID'] ?? null,
         'sheet_maestra' => $_ENV['GOOGLE_SHEET_MAESTRA_ID'] ?? null,
